@@ -1,0 +1,52 @@
+// Aktis formula parameters (the LEFT dock). The right dock (scene & output) is
+// Organon's. defineParams() runs once, when this module loads.
+//
+// A flame has any number of transforms, each with its own variation, so the
+// transforms don't fit Organon's fixed parameter list. They live in ONE text
+// parameter, `flame` (the flame as JSON), edited by the transform cards that
+// formula/editor.js builds. Everything that is the same for every flame (depth,
+// search width, primitive, colour speed) is an ordinary parameter, so it
+// animates, mutates and travels in discovery links like any Organon control.
+
+import { defineParams, marchParams } from '../core/engine/params.js';
+import { DEFAULT_FLAME } from './presets-data.js';
+export * from '../core/engine/params.js';
+
+export const PRIMS = ['Flame hull (box)', 'Sphere', 'Box', 'Octahedron'];
+export const BEAMS = ['1 — greedy (fastest, may leave fins)', '2', '3', '4 — fewest fins'];
+export const MAX_FLAME_ITERS = 32;
+
+export const GROUPS_LEFT = [
+  { id: 'presets', side: 'left', title: 'Presets', accent: true, open: true },
+  { id: 'xforms',  side: 'left', title: 'Transforms', accent: true, open: true },
+  { id: 'est',     side: 'left', title: 'Solid & Search' },
+  { id: 'iter',    side: 'left', title: 'Iteration' },
+];
+
+export const FORMULA_PARAMS = [
+  { id: 'flame', type: 'text', group: 'xforms', def: DEFAULT_FLAME },
+  { id: 'flame2', type: 'text', group: 'xforms', def: '' },   // continuation slots (formula/flamecodec.js)
+  { id: 'flame3', type: 'text', group: 'xforms', def: '' },
+  { id: 'flame4', type: 'text', group: 'xforms', def: '' },
+
+  { id: 'beam', label: 'Search Width', type: 'select', group: 'est', options: BEAMS, def: 1, interp: 'step' },
+  { id: 'prim', label: 'Primitive', type: 'select', group: 'est', options: PRIMS, def: 0, interp: 'step' },
+  { id: 'primSize', label: 'Primitive Size', type: 'range', group: 'est', min: 0.05, max: 2, step: 0.001, def: 0.5, hardMin: 0.001, gate: 'prim', gateEq: [1, 2, 3], mutate: true },
+  { id: 'boxTrim', label: 'Box Trim', type: 'range', group: 'est', min: 0.5, max: 1.5, step: 0.001, def: 1, hardMin: 0.05, hardMax: 4 },
+  { id: 'colSpeed', label: 'Colour Speed', type: 'range', group: 'est', min: 0, max: 1, step: 0.001, def: 0.5, hardMin: 0, hardMax: 1, mutate: true },
+  { id: 'earlyOut', label: 'Far-field Early-out (0 = off)', type: 'range', group: 'est', min: 0, max: 4, step: 0.01, def: 1, hardMin: 0, interp: 'none' },
+
+  { id: 'iterations', label: 'Iterations', type: 'range', group: 'iter', min: 1, max: MAX_FLAME_ITERS, step: 1, def: 8, int: true, hardMin: 1, hardMax: MAX_FLAME_ITERS },
+  ...marchParams({ stepFactor: { def: 0.85 } }),
+];
+
+defineParams({
+  groups: GROUPS_LEFT,
+  params: FORMULA_PARAMS,
+  scene: {
+    override: {
+      colorSource: { options: ['Flame colour', 'Orbit trap', 'Depth (expansion)'] },
+      dist: { def: 4.2 }, rotX: { def: 0.42 }, rotY: { def: 0.78 },
+    },
+  },
+});
