@@ -1,0 +1,95 @@
+// Aktis GPU tests: `node tests/browser.mjs` (needs Playwright with Chromium; WebGL via
+// SwiftShader, so no GPU is required). Serves the app itself on a free port.
+//
+// 1. Every variation, as the main and as the post variation, at search widths 1 and 4, in
+//    every render mode and with materials on: the specialised shader compiles and links in
+//    WebGL1. (Organon compiles the same source; a failure here is a failure for users.)
+// 2. Every preset renders: no shader or page errors, samples accumulate.
+// Screenshots land in tests/out/ for a look.
+
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { extname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = join(ROOT, 'tests', 'out');
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
+const server = createServer(async (req, res) => {
+  try {
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const file = join(ROOT, path === '/' ? 'index.html' : path);
+    if(!file.startsWith(ROOT)) throw new Error('outside');
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
+    res.end(await readFile(file));
+  } catch { res.writeHead(404); res.end(); }
+});
+await new Promise(r => server.listen(0, r));
+const url = `http://localhost:${server.address().port}/index.html`;
+await mkdir(OUT, { recursive: true });
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if(c) pass++; else { fail++; console.log('  FAIL', m); } };
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
+const errors = [];
+page.on('pageerror', e => errors.push(String(e)));
+page.on('console', m => { if(m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+await page.goto(url);
+await page.waitForFunction(() => window.__aktis && window.__aktis.state, null, { timeout: 30000 });
+
+console.log('• compile');
+const results = await page.evaluate(async () => {
+  const { fractalFrag, VERT } = await import('./core/engine/glsl.js');
+  const G = await import('./formula/glsl.js');
+  const { FLAME_VARIATIONS } = await import('./formula/flame.js');
+  const gl = document.createElement('canvas').getContext('webgl');
+  const lod = !!gl.getExtension('EXT_shader_texture_lod');
+  const build = fs => {
+    const mk = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
+    const vs = mk(gl.VERTEX_SHADER, VERT), f = mk(gl.FRAGMENT_SHADER, fs);
+    const p = gl.createProgram(); gl.attachShader(p, vs); gl.attachShader(p, f); gl.bindAttribLocation(p, 0, 'a_pos'); gl.linkProgram(p);
+    const good = gl.getProgramParameter(p, gl.LINK_STATUS);
+    const log = good ? '' : (gl.getShaderInfoLog(f) || '') + (gl.getProgramInfoLog(p) || '');
+    gl.deleteProgram(p); gl.deleteShader(vs); gl.deleteShader(f);
+    return log;
+  };
+  const out = [];
+  for(let v = 0; v < FLAME_VARIATIONS.length; v++){
+    for(const [pv, beam, mode, mat] of [[-1, 1, 0, false], [v, 4, 1, true], [(v + 7) % FLAME_VARIATIONS.length, 2, 2, false]]){
+      const f = G.spec({ n: 3, vars: [v, 0, (v + 3) % FLAME_VARIATIONS.length], post: [pv, -1, -1], beam, prim: v % 4 });
+      const log = build(fractalFrag({ f, mode, mat }, { texLod: lod }));
+      out.push({ what: `${FLAME_VARIATIONS[v].name} / post ${pv} / beam ${beam} / mode ${mode}${mat ? ' / mat' : ''}`, log });
+    }
+  }
+  // the largest flame
+  const f = G.spec({ n: 24, vars: Array(24).fill(0), beam: 4, prim: 0 });
+  out.push({ what: '24 transforms, beam 4', log: build(fractalFrag({ f, mode: 1, mat: true }, { texLod: lod })) });
+  return out;
+});
+for(const r of results) ok(!r.log, r.what + (r.log ? ': ' + r.log.slice(0, 300) : ''));
+
+console.log('• presets');
+const keys = await page.evaluate(() => Object.keys(window.__aktis.formula.presets));
+for(const k of keys){
+  errors.length = 0;
+  await page.evaluate(k => { const a = window.__aktis; a.state.setMany(a.formula.presets[k].v); }, k);
+  let spp = 0;
+  for(let t = 0; t < 40 && spp < 3; t++){
+    await page.waitForTimeout(500);
+    spp = await page.evaluate(() => parseInt(document.getElementById('hud').textContent, 10) || 0);
+  }
+  ok(spp >= 3, `${k}: accumulates (${spp} spp)`);
+  ok(!errors.length, `${k}: no errors ${errors.slice(0, 2).join(' | ')}`);
+  await page.screenshot({ path: join(OUT, k + '.png') });
+}
+
+await browser.close();
+server.close();
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

@@ -1,0 +1,6 @@
+<flame name="Fractal relief (4 corners)" version="JWildfire V9.10" size="800 600">
+  <xform weight="0.5" color="0.0" linear3D="0.5" coefs="1.0 0.0 0.0 1.0 1.0 -1.0" yzCoefs="1.0 0.0 0.0 1.0 0.0 0.7" chaos="1.0 1.0 1.0 1.0"/>
+  <xform weight="0.5" color="0.33" linear3D="0.5" coefs="1.0 0.0 0.0 1.0 1.0 1.0" yzCoefs="1.0 0.0 0.0 1.0 0.0 -0.7" chaos="1.0 1.0 1.0 1.0"/>
+  <xform weight="0.5" color="0.66" linear3D="0.5" coefs="1.0 0.0 0.0 1.0 -1.0 1.0" yzCoefs="1.0 0.0 0.0 1.0 0.0 0.7" chaos="1.0 1.0 1.0 1.0"/>
+  <xform weight="0.5" color="1.0" linear3D="0.5" coefs="1.0 0.0 0.0 1.0 -1.0 -1.0" yzCoefs="1.0 0.0 0.0 1.0 0.0 -0.7" chaos="1.0 1.0 1.0 1.0"/>
+</flame>
