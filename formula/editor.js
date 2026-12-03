@@ -81,6 +81,13 @@ export function setupEditor(ctx){
     infoLine.innerHTML = `${maps.length} active · hull ${maps.hull.hi.map((h, a) => (h - maps.hull.lo[a]).toFixed(2)).join(' × ')}` +
       (amb > 0.001 ? ` · <span class="ak-warn" title="Share of the solid where two or more transforms' images overlap. There a point has several preimages; Search Width decides how many are followed.">image overlap ${(amb * 100).toFixed(1)}%</span>`
                    : ov.overlapping ? ' · boxes overlap, images do not' : ' · images disjoint (exact)');
+    // A fixed depth leaves the slowest-shrinking branch's leaves as big as r^iterations of the
+    // hull; past a few percent those leaves show as stacked boxes (steps).
+    if((state.values.depthMode ?? 1) === 0){
+      const r = Math.max(...maps.map(m => Math.abs(m.vamt ?? 1) / Math.max(m.expand || 1, 1e-6)));
+      const leaf = Math.pow(Math.min(r, 0.999), state.values.iterations | 0);
+      if(leaf > 0.02) infoLine.innerHTML += ` · <span class="ak-warn" title="At this depth the largest leaf boxes are this big a share of the hull, so they show as steps. Depth → 'Down to pixel size' follows each branch until its leaf is under a pixel.">big leaf boxes (${(leaf * 100).toFixed(0)}% of hull): try Depth → Down to pixel size</span>`;
+    }
   }
 
   // ── controls ──
@@ -178,6 +185,7 @@ export function setupEditor(ctx){
   state.onChange((id, _v, src) => {
     if(src === SRC) return;
     if(id == null || FLAME_KEYS.includes(id)){ load(); rebuild(); }
+    else if(id === 'depthMode' || id === 'iterations') info();
   });
   load(); rebuild();
 }

@@ -49,6 +49,18 @@ The trade-off is that correctness on overlapping transforms depends on the searc
 
 The presets set the width they need.
 
+### Depth
+
+**Depth → Down to pixel size** (the default) follows each branch until its leaf is
+smaller than **Leaf Size** pixels as seen from the camera, up to **Max Depth** (64 at most).
+Near the camera it goes deep and far away it stops early, so there are no steps.
+
+**Depth → Fixed iterations** stops every branch at the same level. A transform that
+shrinks only a little (say ×0.9) still has big leaf boxes after that many levels, and they
+show up as stacked boxes, or "steps". When that happens, the Transforms panel says
+"big leaf boxes". Fixed depth is much cheaper, so the presets use it. They were designed
+at a fixed count.
+
 ## Transforms panel
 
 **+ Transform** adds a map; **Import .flame…** reads Flame IFS / Aktis `.flame` files.

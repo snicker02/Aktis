@@ -11,7 +11,7 @@ import { makeXform } from './flame.js';
 import { setupEditor } from './editor.js';
 import { r } from '../core/engine/presets.js';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 
 const EMPTY = { flame2: '', flame3: '', flame4: '' };
 const scene = o => ({ ...defaults(), ...EMPTY, ...o });
@@ -20,7 +20,7 @@ const PRESETS = {};
 for(const p of PRESET_FLAMES){
   PRESETS[p.key] = {
     label: p.label,
-    v: scene({ flame: p.flame, iterations: p.iterations, beam: p.beam, ...frameFor(p.flame), ...p.view }),
+    v: scene({ flame: p.flame, depthMode: 0, iterations: p.iterations, beam: p.beam, ...frameFor(p.flame), ...p.view }),
   };
 }
 
@@ -57,7 +57,7 @@ const formula = {
   rebirth: {
     candidate: () => {
       const f = randomFlame();
-      return { flame: f, ...EMPTY, iterations: 7, beam: 1, ...frameFor(f), rotX: r(-Math.PI, Math.PI), rotY: r(-0.5, 0.7) };
+      return { flame: f, ...EMPTY, depthMode: 0, iterations: 7, beam: 1, ...frameFor(f), rotX: r(-Math.PI, Math.PI), rotY: r(-0.5, 0.7) };
     },
     target: { hit: 0.5, lo: 0.2, hi: 0.9 },
   },

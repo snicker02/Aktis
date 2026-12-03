@@ -89,6 +89,17 @@ for(const k of keys){
   await page.screenshot({ path: join(OUT, k + '.png') });
 }
 
+console.log('• depth down to pixel size');
+{
+  errors.length = 0;
+  await page.evaluate(() => { const a = window.__aktis; a.state.setMany({ ...a.formula.presets.fractalRelief.v, depthMode: 1, maxDepth: 40 }); });
+  let spp = 0;
+  for(let t = 0; t < 240 && spp < 2; t++){ await page.waitForTimeout(500); spp = await page.evaluate(() => parseInt(document.getElementById('hud').textContent, 10) || 0); }
+  ok(spp >= 2, `pixel depth accumulates (${spp} spp)`);
+  ok(!errors.length, 'pixel depth: no errors ' + errors.slice(0, 2).join(' | '));
+  await page.screenshot({ path: join(OUT, 'pixel-depth.png') });
+}
+
 await browser.close();
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);
