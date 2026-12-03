@@ -74,6 +74,19 @@ for(const pf of PRESET_FLAMES){
   ok(['targetX', 'targetY', 'targetZ', 'dist'].every(k => Number.isFinite(fr[k])) && fr.dist > 0, pf.label + ': frameFor');
 }
 
+section('depth');
+{
+  const d = P.defaults();
+  ok(d.depthMode === 1, 'default depth is down to pixel size');
+  const U1 = sceneUniforms({ ...d, flame: PRESET_FLAMES[0].flame });
+  ok(U1.u_lodPix > 0 && U1.u_fIters === d.maxDepth, 'pixel depth: LOD on, Max Depth used');
+  const U0 = sceneUniforms({ ...d, flame: PRESET_FLAMES[0].flame, depthMode: 0, iterations: 9 });
+  ok(U0.u_lodPix === 0 && U0.u_fIters === 9, 'fixed depth: LOD off, Iterations used');
+  ok(U1.u_akObjInv.length === 9 && U1.u_akObjScale > 0, 'object transform for the LOD');
+  ok(Object.values(formula.presets).every(p => p.v.depthMode === 0), 'presets keep their fixed depth');
+  ok(/u_leafSize < pix \* s0/.test(G.source(G.spec({ n: 2, vars: [0, 0], beam: 1 }))), 'leaf freeze in the walk');
+}
+
 section('CPU estimator');
 for(const pf of PRESET_FLAMES.slice(0, 4)){
   const v = { ...P.defaults(), flame: pf.flame, flame2: '', flame3: '', flame4: '' };

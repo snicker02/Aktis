@@ -14,7 +14,8 @@ export * from '../core/engine/params.js';
 
 export const PRIMS = ['Flame hull (box)', 'Sphere', 'Box', 'Octahedron'];
 export const BEAMS = ['1 — greedy (fastest, may leave fins)', '2', '3', '4 — fewest fins'];
-export const MAX_FLAME_ITERS = 32;
+export const MAX_FLAME_ITERS = 64;
+export const DEPTHS = ['Fixed iterations', 'Down to pixel size'];
 
 export const GROUPS_LEFT = [
   { id: 'presets', side: 'left', title: 'Presets', accent: true, open: true },
@@ -36,7 +37,13 @@ export const FORMULA_PARAMS = [
   { id: 'colSpeed', label: 'Colour Speed', type: 'range', group: 'est', min: 0, max: 1, step: 0.001, def: 0.5, hardMin: 0, hardMax: 1, mutate: true },
   { id: 'earlyOut', label: 'Far-field Early-out (0 = off)', type: 'range', group: 'est', min: 0, max: 4, step: 0.01, def: 1, hardMin: 0, interp: 'none' },
 
-  { id: 'iterations', label: 'Iterations', type: 'range', group: 'iter', min: 1, max: MAX_FLAME_ITERS, step: 1, def: 8, int: true, hardMin: 1, hardMax: MAX_FLAME_ITERS },
+  // Depth: a fixed count draws every leaf at the same level, so a transform that shrinks
+  // little leaves big leaf boxes (visible steps). 'Down to pixel size' follows each branch
+  // until its leaf is smaller than a pixel, up to Max Depth.
+  { id: 'depthMode', label: 'Depth', type: 'select', group: 'iter', options: DEPTHS, def: 1, interp: 'step' },
+  { id: 'leafPx', label: 'Leaf Size (pixels)', type: 'range', group: 'iter', min: 0.25, max: 8, step: 0.01, def: 1, hardMin: 0.05, hardMax: 64, gate: 'depthMode', gateEq: [1] },
+  { id: 'maxDepth', label: 'Max Depth', type: 'range', group: 'iter', min: 4, max: MAX_FLAME_ITERS, step: 1, def: 40, int: true, hardMin: 1, hardMax: MAX_FLAME_ITERS, gate: 'depthMode', gateEq: [1] },
+  { id: 'iterations', label: 'Iterations', type: 'range', group: 'iter', min: 1, max: MAX_FLAME_ITERS, step: 1, def: 8, int: true, hardMin: 1, hardMax: MAX_FLAME_ITERS, gate: 'depthMode', gateEq: [0] },
   ...marchParams({ stepFactor: { def: 0.85 } }),
 ];
 

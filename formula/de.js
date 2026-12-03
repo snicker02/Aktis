@@ -1,6 +1,7 @@
 // Aktis formula: uniforms from the state, and the CPU side of the estimator.
 
 import { effectiveIterations } from '../core/engine/params.js';
+import { objectTransform, mat3ToColumnMajor } from '../core/engine/vec.js';
 import { resolveFlame } from './flame.js';
 import { forwardMap } from './varfwd.js';
 import { decodeFlame, joinFlame } from './flamecodec.js';
@@ -47,7 +48,9 @@ export function uniforms(v){
     const lo = m.blo || [0, 0, 0], h = m.bhi || [0, 0, 0];
     return [0, 1, 2].map(a => { const c = (lo[a] + h[a]) * 0.5; return c + ((hi ? h : lo)[a] - c) * trim; });
   };
-  const it = Math.max(1, Math.min(MAX_ITERS, effectiveIterations(v) | 0));
+  const lod = (v.depthMode ?? 1) === 1;
+  const objT = objectTransform(v);
+  const it = Math.max(1, Math.min(MAX_ITERS, effectiveIterations(lod ? { ...v, iterations: v.maxDepth ?? 40 } : v) | 0));
   return {
     __f: {
       n, vars: maps.length ? maps.map(m => m.vari) : [0], post: maps.length ? maps.map(m => m.pvari) : [-1],
@@ -67,6 +70,9 @@ export function uniforms(v){
     u_colSpeed: v.colSpeed ?? 0.5,
     u_early: (v.earlyOut ?? 1) > 0 ? v.earlyOut * Math.hypot(hull.hi[0] - hull.lo[0], hull.hi[1] - hull.lo[1], hull.hi[2] - hull.lo[2]) : 1e30,
     u_restFloor: size * 2e-3,
+    u_leafSize: (v.prim | 0) === 0 ? size : Math.max(2 * (v.primSize ?? 0.5), 1e-6),
+    u_lodPix: lod ? Math.max(0.05, v.leafPx ?? 1) : 0,
+    u_akObjInv: mat3ToColumnMajor(objT.inv), u_akObjPos: objT.pos, u_akObjScale: objT.s,
   };
 }
 

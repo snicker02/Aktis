@@ -23,7 +23,7 @@
 import { V_INV, CPLX } from './vinv.js';
 import { FLAME_VARIATIONS } from './flame.js';
 
-export const MAX_ITERS = 32;
+export const MAX_ITERS = 64;
 
 // Per-transform data, packed into vec4 / vec3 / mat3 arrays (Organon uploads those).
 export const UNIFORMS = `
@@ -50,6 +50,11 @@ uniform float u_primPad;        // how far the primitive reaches outside the hul
 uniform float u_colSpeed;
 uniform float u_early;          // far-field early-out, attractor units (1e30 = off)
 uniform float u_restFloor;      // smallest step a dropped branch may hold the ray to
+uniform float u_leafSize;       // size of the primitive at level 0 (attractor units)
+uniform float u_lodPix;         // 0 = fixed depth; else a branch stops once its leaf is this many pixels
+uniform mat3  u_akObjInv;       // Organon's object transform (its own uniforms come later in the shader)
+uniform vec3  u_akObjPos;
+uniform float u_akObjScale;
 `;
 
 const PRIM_SRC = [
@@ -185,12 +190,26 @@ float mapLocal(vec3 p, out float trap) {
   g_colOn = 1.0;
 ${S.map(b => `  vec3 q${b} = p; float s${b} = 1.0; float a${b} = 0.0; float l${b} = 0.5; float t${b} = 1e10; bool on${b} = ${b === 0 ? 'true' : 'false'};`).join('\n')}
   float rest = 1e10;        // smallest bound of a branch the beam closed or dropped
+  float best = 1e10; float fcol = 0.5; float orb = 1e10; float sBest = 1.0; vec3 qBest = p;
+  // Depth to pixel size: a branch whose leaf has shrunk below u_lodPix pixels (seen from the
+  // camera) stops there. Its leaf is within one leaf of the true surface, so nothing finer
+  // would show — and branches near the camera keep going, so the steps stay below a pixel.
+  float pix = 0.0;
+  if (u_lodPix > 0.0) {
+    vec3 camL = u_akObjInv * (u_camPos - u_akObjPos) / u_akObjScale;
+    pix = max(length(p - camL), 1e-4) * u_lodPix / (u_lens * min(u_resolution.x, u_resolution.y) * u_detail);
+  }
   float kp = 1.0;           // (1 - colour speed)^level
   float keep = 1.0 - u_colSpeed;
   for (int i = 0; i < ${MAX_ITERS}; i++) {
     if (i >= u_fIters) break;
 ${S.map(j => `    float c${j}s = 1e20; int c${j}k = 0; int c${j}b = 0;`).join('\n')}
-${S.map(b => `    if (on${b}) {
+${S.map(b => `    if (on${b} && u_leafSize < pix * s${b}) {
+      float v = ak_prim(q${b}) / s${b};
+      if (v < best) { best = v; fcol = a${b} + kp * l${b}; orb = t${b}; sBest = s${b}; qBest = q${b}; }
+      on${b} = false;
+    }
+    if (on${b}) {
       float hp = ak_hull(q${b});
       if (hp > u_early) { rest = min(rest, hp / s${b}); on${b} = false; }
       else {
@@ -214,7 +233,6 @@ ${S.map(j => `    q${j} = nq${j}; s${j} = ns${j}; a${j} = na${j}; l${j} = nl${j}
     kp *= keep;
   }
   // leaves: the primitive at the deepest level reached
-  float best = 1e10; float fcol = 0.5; float orb = 1e10; float sBest = 1.0; vec3 qBest = p;
 ${S.map(b => `  if (on${b}) { float v = ak_prim(q${b}) / s${b}; if (v < best) { best = v; fcol = a${b} + kp * l${b}; orb = t${b}; sBest = s${b}; qBest = q${b}; } }`).join('\n')}
   // A dropped branch's bound is a true lower bound, but a ray that reaches its box face with
   // nothing there must not stop on it: the floor keeps it creeping through.
