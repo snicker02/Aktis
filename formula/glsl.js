@@ -279,8 +279,10 @@ export function defines(s){
   //   STRANDED_AS_MISS  a ray out of steps found no surface: finish it on the ground / sky
   //   VOL_BY_LENGTH     volumetric haze by path length, not weighted toward small DE values
   //   SHADOW_HARD       shadows from occlusion only (the soft penumbra term is k·DE/t)
-  //   NORMAL_PIX k      normals over k pixels (Normal Smoothing): the surface is made of leaf
-  //                     boxes, and normals sampled finer than a pixel alias into moiré bands
-  //                     that crawl as the view turns
-  return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
+  //   NORMAL_PIX k      normals over k pixels, and
+  //   HIT_PIX k/2       hits on the level set k/2 pixels out (Smoothing). The surface is a
+  //                     staircase of leaf boxes; hit exactly and seen at a grazing angle it
+  //                     aliases into moiré fringes that crawl as the view turns. A pixel out,
+  //                     the staircase has merged into one smooth offset surface.
+  return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define HIT_PIX (0.5 * u_akNormPix)\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
 }
