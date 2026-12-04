@@ -31,13 +31,14 @@ submodule as long as `.gitmodules` uses the https URL.
 
 - **Exact IFS**: the transforms are walked backwards to depth (below). This gives infinite
   detail and crisp edges, but it needs every transform to **shrink** space.
-- **Point cloud**: the flame is drawn the way a flame renderer draws it. The chaos game
-  (16M points by default) is binned into a voxel grid of up to 256³, and the solid is the
-  points thickened by **Thickness** voxels. The grid stores the exact Euclidean distance to
-  the nearest solid voxel, lightly blurred, so the surface is smooth and the field is a safe
-  step for the marcher. It works for any flame and carries the flame colour. Detail stops at
-  the grid, so very close views look soft. It's built in a background worker in a few
-  seconds whenever the flame or the grid settings change.
+- **Point cloud**: the flame is drawn the way a flame renderer draws it. The chaos game runs
+  the true forward maps and every point is kept (4 million by default), each one a small
+  sphere, so detail goes all the way down to the spacing of the points. There's no voxel grid,
+  so no blobs and no steps. The points sit in a balanced k-d tree on the GPU. Each step
+  walks the tree to the nearest boxes, and whenever a box the walk skipped is the closest
+  thing, it does an exact nearest-point search, so rays never stop on a box face. It works
+  for any flame and carries the flame colour. It's built in a background worker in a few
+  seconds whenever the flame or **Points** changes.
 - **Auto** (the default) measures each transform on the attractor. If any transform
   stretches part of it (log, spherical, swirl and the like near their centres), Auto uses
   the point cloud. Otherwise it uses the exact solid.
@@ -46,8 +47,11 @@ Why the point cloud: where a transform stretches space, walking it backwards nev
 the boxes smaller. The exact solid then shows those boxes as steps at any depth or setting,
 and the shape it draws there isn't the flame's attractor at all.
 
-Point-cloud settings: **Point Cloud Grid** (128³ / 192³ / 256³), **Points**, **Min Points
-per Voxel** (raise it to drop faint dust) and **Thickness**.
+Point-cloud settings:
+- **Points** (1 / 2 / 4 / 8 million): more points means finer grain and a slower build.
+- **Point Size**: sphere size relative to the typical spacing between points. Below 1 the
+  grain opens up, above 1 it fuses into a smoother skin. It changes live, with no rebuild.
+- **Search Width** also applies: a wider beam does the exact search less often.
 
 ## How it renders
 

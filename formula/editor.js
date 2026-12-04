@@ -83,10 +83,10 @@ export function setupEditor(ctx){
     volLine.style.display = '';
     const why = (state.values.solid | 0) === 2 ? 'Solid From: Point cloud' : 'a transform stretches space, so Auto uses the point cloud';
     const s = volState;
-    volLine.innerHTML = `<span class="ak-warn" title="The exact solid walks the transforms backwards and needs every one to shrink. Where a transform stretches space its boxes never get small and show as steps, so the solid is built from the chaos game instead (a voxel distance field).">point cloud</span> · ${why}` +
+    volLine.innerHTML = `<span class="ak-warn" title="The exact solid walks the transforms backwards and needs every one to shrink. Where a transform stretches space its boxes never get small and show as steps, so the solid is built from the chaos game instead: millions of points, each drawn as a small sphere.">point cloud</span> · ${why}` +
       (!s ? '' : s.state === 'building' ? ` · building… ${Math.round((s.progress || 0) * 100)}%`
-        : s.state === 'ready' ? ` · ${s.meta.dims.join('×')} voxels, ${(s.meta.points / 1e6).toFixed(0)}M points${s.ms ? `, ${(s.ms / 1000).toFixed(1)} s` : ''}`
-        : s.state === 'empty' ? ' · no voxel reached Min Points per Voxel' : ` · ${s.message}`);
+        : s.state === 'ready' ? ` · ${(s.meta.points / 1048576).toFixed(0)}M points${s.ms ? `, ${(s.ms / 1000).toFixed(1)} s` : ''}`
+        : s.state === 'empty' ? ' · the flame has no points' : ` · ${s.message}`);
   };
   onVolumeStatus(s => { volState = s; showVol(); });
 

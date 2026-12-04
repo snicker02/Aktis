@@ -1,10 +1,10 @@
 // Point-cloud solid, main thread: decides when the point cloud is used, asks the worker
-// (volume-worker.js) for a distance field when the flame or the grid settings change, and
+// (volume-worker.js) for a new point tree when the flame or the point count change, and
 // hands the result to Organon's formula texture (unit 4). uniforms() reads the current
-// volume's layout from here; localDE() samples the same field on the CPU.
+// tree's layout from here; localDE() searches the same tree on the CPU.
 
 import { joinFlame } from './flamecodec.js';
-import { stretchesSpace, sampleVolume, VOL_RES } from './volume-core.js';
+import { stretchesSpace, sampleCloud, CLOUD_DEPTHS } from './volume-core.js';
 
 let ctx = null;             // Organon setupUI ctx (null in node / before setup)
 let worker = null, workerFailed = false;
@@ -23,10 +23,7 @@ export function usesVolume(v){
 const jobOf = v => ({
   text: joinFlame(v),
   opts: {
-    res: VOL_RES[Math.max(0, Math.min(VOL_RES.length - 1, v.pcRes ?? 2))],
-    points: Math.round((v.pcPoints ?? 16) * 1e6),
-    minHits: v.pcHits ?? 2,
-    radius: v.pcThick ?? 1.25,
+    depth: CLOUD_DEPTHS[Math.max(0, Math.min(CLOUD_DEPTHS.length - 1, v.pcCount ?? 2))],
     colSpeed: v.colSpeed ?? 0.5,
   },
 });
@@ -76,9 +73,9 @@ function onMessage(e){
     const r = m.result;
     const ok = ctx.setFormulaTexture({ w: r.w, h: r.h, data: r.data });
     if(ok === false){
-      status({ state: 'error', message: `grid atlas ${r.w}×${r.h} is too big for this GPU — pick a smaller Point Cloud Grid` });
+      status({ state: 'error', message: `point texture ${r.w}×${r.h} is too big for this GPU — pick fewer Points` });
     } else {
-      cur = { key, meta: r.meta, dist: r.dist };
+      cur = { key, meta: r.meta, cl: { meta: r.meta, pts: r.pts, cols: r.cols, boxes: r.boxes } };
       status({ state: 'ready', meta: r.meta, ms: m.ms });
       ctx.redraw();
     }
@@ -95,8 +92,9 @@ export function setupVolume(c){
 }
 
 // CPU distance from the current volume (focus, Auto Shell, Rebirth checks); null if none.
-export function volumeDE(){
+// size: Point Size (scales the sphere radius the cloud was built with, which is for size 1).
+export function volumeDE(size = 1){
   if(!cur) return null;
-  const vol = { meta: cur.meta, dist: cur.dist };
-  return p => ({ d: sampleVolume(vol, p), trap: 1 });
+  const cl = { ...cur.cl, meta: { ...cur.meta, radius: cur.meta.radius * size } };
+  return p => ({ d: sampleCloud(cl, p).d, trap: 1 });
 }
