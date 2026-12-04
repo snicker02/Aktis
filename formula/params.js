@@ -43,6 +43,9 @@ export const FORMULA_PARAMS = [
   { id: 'depthMode', label: 'Depth', type: 'select', group: 'iter', options: DEPTHS, def: 1, interp: 'step' },
   { id: 'leafPx', label: 'Leaf Size (pixels)', type: 'range', group: 'iter', min: 0.25, max: 8, step: 0.01, def: 1, hardMin: 0.05, hardMax: 64, gate: 'depthMode', gateEq: [1] },
   { id: 'maxDepth', label: 'Max Depth', type: 'range', group: 'iter', min: 4, max: MAX_FLAME_ITERS, step: 1, def: 40, int: true, hardMin: 1, hardMax: MAX_FLAME_ITERS, gate: 'depthMode', gateEq: [1] },
+  // Normals are estimated over this many pixels. The surface is made of leaf boxes; normals
+  // sampled finer than a pixel alias into moiré bands that crawl when the view turns.
+  { id: 'normPx', label: 'Normal Smoothing (pixels)', type: 'range', group: 'iter', min: 0, max: 8, step: 0.01, def: 2, hardMin: 0, hardMax: 32 },
   { id: 'iterations', label: 'Iterations', type: 'range', group: 'iter', min: 1, max: MAX_FLAME_ITERS, step: 1, def: 8, int: true, hardMin: 1, hardMax: MAX_FLAME_ITERS, gate: 'depthMode', gateEq: [0] },
   ...marchParams({ stepFactor: { def: 0.85 } }),
 ];
