@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>Aktis density GPU probe</title><body><script type="module">
+// Density solid: run the shader's ak_vde at 64 points and compare with sampleVolume (CPU).
+// window.run(flameText) → rows "gpu d, cpu d, gpu f, cpu f, gpu colour, cpu colour" (d in cells).
+import { buildVolume, sampleVolume } from '../formula/volume-core.js';
+import { decodeFlame, encodeFlame } from '../formula/flamecodec.js';
+import { PRESET_FLAMES } from '../formula/presets-data.js';
+import * as G from '../formula/glsl.js';
+window.run = async (text) => {
+  const vol = buildVolume(text, { grid: 32, points: 2 });
+  const m = vol.meta;
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
+  const gl = cv.getContext('webgl');
+  const tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, vol.w, vol.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, vol.data);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const src = G.source(G.spec({ vol: 1 }));
+  const vfn = src.slice(0, src.indexOf('float mapLocal'));
+  const fs = `precision highp float;
+uniform sampler2D u_fTex; uniform vec2 u_vTex; uniform vec3 u_vLo; uniform vec3 u_vG; uniform float u_vCell, u_vR0, u_vR1, u_vLevel;
+uniform vec3 u_pts[64];
+${vfn}
+void main(){ int i = int(gl_FragCoord.x); vec3 p = vec3(0.0);
+  for (int k = 0; k < 64; k++) if (k == i) p = u_pts[k];
+  vec3 q = clamp((p - u_vLo) / u_vCell, vec3(0.0), u_vG); float f, col; float d = ak_vde(q, f, col);
+  float row = gl_FragCoord.y;
+  float v = row < 1.0 ? d / u_vCell * 0.25 + 0.5 : row < 2.0 ? f : col;
+  gl_FragColor = vec4(floor(v * 255.0) / 255.0, fract(v * 255.0), 0.0, 1.0); }`;
+  const vs = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const U = (n) => gl.getUniformLocation(pr, n);
+  gl.uniform1i(U('u_fTex'), 4); gl.uniform2f(U('u_vTex'), vol.w, vol.h); gl.uniform3fv(U('u_vLo'), m.lo); gl.uniform3fv(U('u_vG'), m.grid);
+  gl.uniform1f(U('u_vCell'), m.cell); gl.uniform1f(U('u_vR0'), m.R0); gl.uniform1f(U('u_vR1'), m.R1); gl.uniform1f(U('u_vLevel'), 0.3);
+  let s = 9; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const pts = Array.from({ length: 64 }, () => [0, 1, 2].map(a => m.lo[a] + (0.3 + r() * 0.4) * m.grid[a] * m.cell));
+  gl.uniform3fv(U('u_pts[0]'), pts.flat());
+  gl.viewport(0, 0, 64, 3); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const px = new Uint8Array(64 * 3 * 4); gl.readPixels(0, 0, 64, 3, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const out = [];
+  for (let i = 0; i < 64; i++) {
+    const g = row => { const o = (row * 64 + i) * 4; return (px[o] + px[o + 1] / 255) / 255; };
+    const c = sampleVolume(vol, pts[i], 0.3);
+    out.push([((g(0) - 0.5) * 4).toFixed(3), (c.d / m.cell).toFixed(3), g(1).toFixed(3), c.f.toFixed(3), g(2).toFixed(3), c.col.toFixed(3)].join(' '));
+  }
+  return out;
+};
+window.ready = true;
+</script>

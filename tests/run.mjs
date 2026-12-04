@@ -93,7 +93,7 @@ section('depth');
   ok(/u_leafSize < pix \* s0/.test(G.source(G.spec({ n: 2, vars: [0, 0], beam: 1 }))), 'leaf freeze in the walk');
 }
 
-section('point cloud');
+section('density solid');
 {
   const VC = await import('../formula/volume-core.js');
   let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -101,122 +101,54 @@ section('point cloud');
   ok(PRESET_FLAMES.every(p => !VC.stretchesSpace(p.flame)), 'presets: every map shrinks (Auto keeps the exact solid)');
   const logFlame = C.decodeFlame(PRESET_FLAMES[0].flame); logFlame.maps[0].vari = FLAME_VARIATIONS.findIndex(v => v.name === 'log'); logFlame.maps[0].vamt = 0.5; logFlame.maps[0].scale = 1.5;
   const logText = C.encodeFlame(logFlame);
-  ok(VC.stretchesSpace(logText), 'a log map stretches space (Auto uses the point cloud)');
-  // every point count fits a 4096-wide texture no taller than 4096
-  ok(VC.CLOUD_DEPTHS.every(D => Math.ceil((3 * 2 ** (D + 1) + 2 ** D * VC.LEAF) / VC.TEX_W) <= 4096), 'every Points setting fits 4096²');
-  ok(VC.CLOUD_LABELS.length === VC.CLOUD_DEPTHS.length, 'a label per Points setting');
+  ok(VC.stretchesSpace(logText), 'a log map stretches space (Auto uses the density)');
+  ok(VC.VOL_GRID_LABELS.length === VC.VOL_GRIDS.length && VC.VOL_POINT_LABELS.length === VC.VOL_POINTS.length, 'a label per Detail and Points setting');
+  ok(VC.TILES_X * VC.TILE_W <= VC.TEX_W, 'brick tiles fit the texture width');
   for(const [name, text] of [['preset', PRESET_FLAMES[0].flame], ['log flame', logText]]){
-    const cl = VC.buildCloud(text, { depth: 15 });
-    const m = cl.meta, nLeaf = 2 ** m.depth, B = cl.boxes, Q = cl.pts;
-    ok(cl.data.length === cl.w * cl.h * 4 && cl.w === VC.TEX_W && m.ptBase === 3 * 2 * nLeaf && cl.w * cl.h >= m.ptBase + m.points, name + ': texture layout');
-    // decoded boxes hold their children and their points (the shader's lower bounds rest on it)
-    let badBox = 0, badPt = 0;
-    const inside = (c, x, y, z, e) => x >= B[c * 6] - e && y >= B[c * 6 + 1] - e && z >= B[c * 6 + 2] - e && x <= B[c * 6 + 3] + e && y <= B[c * 6 + 4] + e && z <= B[c * 6 + 5] + e;
-    for(let c = 2; c < 2 * nLeaf; c++){
-      const p = c >> 1;
-      if(!inside(p, B[c * 6], B[c * 6 + 1], B[c * 6 + 2], 1e-6) || !inside(p, B[c * 6 + 3], B[c * 6 + 4], B[c * 6 + 5], 1e-6)) badBox++;
+    let previews = 0;
+    const vol = VC.buildVolume(text, { grid: 32, points: 3 }, () => {}, () => previews++);
+    const m = vol.meta;
+    ok(previews === 1 && m.points === 3e6, name + ': one early preview, then the full build');
+    ok(vol.data.length === vol.w * vol.h * 4 && vol.w === VC.TEX_W && m.R0 * VC.TEX_W >= m.nIdx
+       && m.R1 === m.R0 + Math.ceil(m.bricks / VC.TILES_X) * VC.TILE_H && vol.h === m.R1 + Math.ceil((m.bricks + m.ring) / VC.LTILES_X) * VC.LTILE_H && m.bricks > 0 && m.ring > 0, name + ': texture layout');
+    // brick faces are shared: the field is continuous across every cell face
+    let jump = 0;
+    for(let k = 0; k < 3000; k++){
+      const c = [0, 1, 2].map(a => Math.floor(rnd() * m.grid[a]));
+      const ax = Math.floor(rnd() * 3); if(c[ax] === 0) continue;
+      const p = [0, 1, 2].map(a => m.lo[a] + (c[a] + (a === ax ? 0 : rnd())) * m.cell);
+      const e = m.cell * 1e-7;
+      const pa = p.slice(), pb = p.slice(); pa[ax] -= e; pb[ax] += e;
+      jump = Math.max(jump, Math.abs(VC.fieldAt(vol, pa) - VC.fieldAt(vol, pb)));
     }
-    for(let i = 0; i < m.points; i++) if(!inside(nLeaf + ((i / VC.LEAF) | 0), Q[i * 3], Q[i * 3 + 1], Q[i * 3 + 2], 1e-6)) badPt++;
-    ok(badBox === 0, name + ': every box holds its children (' + badBox + ' bad)');
-    ok(badPt === 0, name + ': every leaf box holds its points (' + badPt + ' bad)');
-    // the texture decodes to the same boxes and points
-    const t = cl.data, u16 = o => (t[o] * 256 + t[o + 1]) / 65535;
-    let dec = 0;
-    for(let k = 0; k < 200; k++){
-      const c = 1 + Math.floor(rnd() * (2 * nLeaf - 1)), o = c * 12;
-      const lo = [0, 1, 2].map(a => m.rootLo[a] + u16(o + 2 * a) * m.rootExt[a]);
-      const hi = [0, 1, 2].map(a => m.rootLo[a] + u16(o + 6 + 2 * a) * m.rootExt[a]);
-      for(let a = 0; a < 3; a++) dec = Math.max(dec, Math.abs(lo[a] - B[c * 6 + a]), Math.abs(hi[a] - B[c * 6 + 3 + a]));
-      const i = Math.floor(rnd() * m.points), l = nLeaf + ((i / VC.LEAF) | 0), po = (m.ptBase + i) * 4;
-      for(let a = 0; a < 3; a++) dec = Math.max(dec, Math.abs(B[l * 6 + a] + t[po + a] / 255 * (B[l * 6 + 3 + a] - B[l * 6 + a]) - Q[i * 3 + a]));
-    }
-    ok(dec < 1e-5 * Math.max(...m.rootExt), name + ': texture decodes to the CPU tree (' + dec.toExponential(1) + ')');
-    // CPU search = brute force
-    const brute = p => { let b = Infinity; for(let i = 0; i < Q.length; i += 3) b = Math.min(b, Math.hypot(p[0] - Q[i], p[1] - Q[i + 1], p[2] - Q[i + 2])); return b - m.radius; };
-    const pts = Array.from({ length: 150 }, (_, k) => {
-      if(k % 3 === 0) return [0, 1, 2].map(a => m.rootLo[a] + (rnd() * 1.6 - 0.3) * m.rootExt[a]);
-      const i = Math.floor(rnd() * m.points), s = m.radius * (rnd() * 6);   // near the surface
-      return [0, 1, 2].map(a => Q[i * 3 + a] + (rnd() - 0.5) * s);
-    });
-    ok(pts.every(p => Math.abs(VC.sampleCloud(cl, p).d - brute(p)) < 1e-6), name + ': CPU search is exact');
-    // the shader's algorithm, mirrored step for step: never above the true distance (safe to
-    // march), and exact wherever it does the exact search
-    for(const beam of [1, 2, 4]){
-      let over = 0, inexact = 0, nEx = 0;
-      for(const p of pts){
-        const pix = 0.002 * m.radius;
-        const r = mirrorCloud(cl, p, beam, m.radius * 3 + pix * 6), tr = brute(p);
-        if(r.d > tr + 1e-6) over++;
-        if(r.exact){ nEx++; if(Math.abs(r.d - tr) > 1e-6) inexact++; }
+    ok(jump < 1e-4, name + ': field continuous across cells (' + jump.toExponential(1) + ')');
+    // the estimate is a true lower bound: nothing inside its ball reaches Surface Level
+    for(const level of [0.05, 0.3, 0.7]){
+      let bad = 0, near = 0, tested = 0;
+      for(let i = 0; i < 4000; i++){
+        const p = [0, 1, 2].map(a => m.lo[a] + (rnd() * 1.4 - 0.2) * m.grid[a] * m.cell);
+        const d = VC.sampleVolume(vol, p, level).d;
+        if(d <= 0) continue;
+        tested++; if(d < m.voxel * 2) near++;
+        for(let k = 0; k < 25; k++){
+          const u = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5], n = Math.hypot(...u), r = d * Math.cbrt(rnd()) * 0.999;
+          if(VC.fieldAt(vol, p.map((x, a) => x + u[a] / n * r)) >= level){ bad++; break; }
+        }
       }
-      ok(over === 0 && inexact === 0 && nEx > 5, `${name}: shader walk, beam ${beam}: never over the true distance (${over}), exact search exact (${inexact} of ${nEx})`);
+      ok(bad === 0 && near > 20 && tested > 1000, `${name}, level ${level}: estimate never reaches past the surface (${bad} of ${tested}, ${near} near)`);
     }
+    // and it gets there: inside points exist and a ray from outside converges
+    let inside = 0;
+    for(let i = 0; i < 4000; i++){ const p = [0, 1, 2].map(a => m.lo[a] + rnd() * m.grid[a] * m.cell); if(VC.sampleVolume(vol, p, 0.3).d < 0) inside++; }
+    ok(inside > 0, name + ': the solid has an inside');
   }
-  // uniforms switch to the point shader
+  // uniforms switch to the density shader
   const U = sceneUniforms({ ...P.defaults(), flame: logText, flame2: '', flame3: '', flame4: '' });
-  ok(U.__f.vol === 1 && U.u_fTex === 4 && U['u_fMi[0]'].length === 9 && U.u_cReady === 0, 'point-cloud uniforms (one-transform arrays, texture unit 4, not ready before the build)');
+  ok(U.__f.vol === 1 && U.u_fTex === 4 && U['u_fMi[0]'].length === 9 && U.u_vReady === 0 && U.u_vLevel === 0.3, 'density uniforms (one-transform arrays, texture unit 4, not ready before the build)');
   const src = fractalFrag(specOf(U));
-  ok(/#define AK_VOLUME/.test(src) && /ak_cbox\(/.test(src) && /#define NORMAL_MIN/.test(src) && /it < 768/.test(src), 'point-cloud shader (beam + exact search)');
+  ok(/#define AK_VOLUME/.test(src) && /ak_vde\(/.test(src) && /#define NORMAL_MIN u_vNormMin/.test(src), 'density shader');
   const U1 = sceneUniforms({ ...P.defaults(), flame: logText, flame2: '', flame3: '', flame4: '', solid: 1 });
   ok(!U1.__f.vol, 'Solid From: Exact overrides Auto');
-}
-
-// The GLSL of glsl.js buildCloudSource, in JS (same order, same tie-breaks, same fallbacks).
-function mirrorCloud(cl, p, B, exactAt){
-  const m = cl.meta, Bx = cl.boxes, Q = cl.pts, nLeaf = 2 ** m.depth, r = m.radius;
-  const box = n => [[Bx[n * 6], Bx[n * 6 + 1], Bx[n * 6 + 2]], [Bx[n * 6 + 3], Bx[n * 6 + 4], Bx[n * 6 + 5]]];
-  const bd = (lo, hi) => Math.hypot(...[0, 1, 2].map(a => Math.max(lo[a] - p[a], p[a] - hi[a], 0)));
-  let slots = [{ n: 1, ...(([lo, hi]) => ({ lo, hi }))(box(1)) }], rest = 1e10, early = -1, best = 1e10;
-  for(let L = 0; L < m.depth; L++){
-    const cand = [];
-    for(const s of slots) for(let ch = 0; ch < 2; ch++){
-      const cn = 2 * s.n + ch, [lo, hi] = box(cn), d = bd(lo, hi);
-      cand.push({ n: cn, lo, hi, d });
-    }
-    // stable insertion like the shader: strictly smaller moves up
-    const kept = [];
-    for(const c of cand){
-      let j = kept.length;
-      while(j > 0 && c.d < kept[j - 1].d) j--;
-      kept.splice(j, 0, c);
-      if(kept.length > B) rest = Math.min(rest, kept.pop().d);
-    }
-    slots = kept;
-    const c0 = kept[0];
-    if(c0.d > 1.0 * Math.hypot(c0.hi[0] - c0.lo[0], c0.hi[1] - c0.lo[1], c0.hi[2] - c0.lo[2])){ early = c0.d; break; }
-  }
-  const leaf = n => { for(let j = 0; j < 8; j++){ const i = ((n - nLeaf) * 8 + j) * 3; best = Math.min(best, Math.hypot(p[0] - Q[i], p[1] - Q[i + 1], p[2] - Q[i + 2])); } };
-  if(early < 0) for(const s of slots) leaf(s.n); else rest = Math.min(rest, early);
-  let exact = false;
-  if(rest < best && rest - r < exactAt){
-    exact = true;
-    let cur = 1, prev = 0, done = false;
-    for(let it = 0; it < 768; it++){
-      if(cur >= nLeaf){ leaf(cur); prev = cur; cur = Math.floor(cur / 2); continue; }
-      const da = bd(...box(2 * cur)), db = bd(...box(2 * cur + 1));
-      const nearN = da <= db ? 2 * cur : 2 * cur + 1, farN = da <= db ? 2 * cur + 1 : 2 * cur;
-      const dn = Math.min(da, db), df = Math.max(da, db);
-      let next = -1;
-      if(prev === Math.floor(cur / 2)){ if(dn < best) next = nearN; }
-      else if(prev === nearN){ if(df < best) next = farN; }
-      if(next > 0){ prev = cur; cur = next; continue; }
-      if(cur <= 1){ done = true; break; }
-      prev = cur; cur = Math.floor(cur / 2);
-    }
-    rest = 1e10;
-    if(!done){
-      exact = false;
-      if(prev === Math.floor(cur / 2) || cur >= nLeaf) rest = bd(...box(cur));
-      let c = cur;
-      for(let k = 0; k < 24 && c > 1; k++){
-        const par = Math.floor(c / 2), sib = c === 2 * par ? c + 1 : c - 1;
-        const dc = bd(...box(c)), ds = bd(...box(sib));
-        if(dc < ds || (dc === ds && c === 2 * par)) rest = Math.min(rest, ds);
-        c = par;
-      }
-    }
-  }
-  return { d: Math.min(best, rest) - r, exact };
 }
 
 section('CPU estimator');

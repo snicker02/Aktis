@@ -12,7 +12,7 @@ import { setupEditor } from './editor.js';
 import { setupVolume } from './volume.js';
 import { r } from '../core/engine/presets.js';
 
-export const VERSION = '2.1.0';
+export const VERSION = '2.2.0';
 
 const EMPTY = { flame2: '', flame3: '', flame4: '' };
 const scene = o => ({ ...defaults(), ...EMPTY, ...o });

@@ -74,18 +74,20 @@ export function setupEditor(ctx){
     } catch(e){ toast('Import failed: ' + e.message, 5000); }
   });
 
-  // Point-cloud build status (formula/volume.js), shown under the info line.
+  // Density build status (formula/volume.js), shown under the info line.
   const volLine = el('div', 'ak-info');
   infoLine.after(volLine);
   let volState = null;
   const showVol = () => {
     if(!usesVolume(state.values)){ volLine.style.display = 'none'; return; }
     volLine.style.display = '';
-    const why = (state.values.solid | 0) === 2 ? 'Solid From: Point cloud' : 'a transform stretches space, so Auto uses the point cloud';
+    const why = (state.values.solid | 0) === 2 ? 'Solid From: Density' : 'a transform stretches space, so Auto uses the density';
     const s = volState;
-    volLine.innerHTML = `<span class="ak-warn" title="The exact solid walks the transforms backwards and needs every one to shrink. Where a transform stretches space its boxes never get small and show as steps, so the solid is built from the chaos game instead: millions of points, each drawn as a small sphere.">point cloud</span> · ${why}` +
+    const vox = s && s.meta ? `${s.meta.grid.map(g => g * 8).join('×')} voxels, ${(s.meta.points / 1e6).toFixed(0)}M points` : '';
+    volLine.innerHTML = `<span class="ak-warn" title="The exact solid walks the transforms backwards and needs every one to shrink. Where a transform stretches space its boxes never get small and show as steps, so the solid is built from the chaos game instead: millions of points counted into a fine 3D grid, and the surface is where that density passes Surface Level.">density</span> · ${why}` +
       (!s ? '' : s.state === 'building' ? ` · building… ${Math.round((s.progress || 0) * 100)}%`
-        : s.state === 'ready' ? ` · ${(s.meta.points / 1048576).toFixed(0)}M points${s.ms ? `, ${(s.ms / 1000).toFixed(1)} s` : ''}`
+        : s.state === 'preview' ? ` · preview (${vox}), refining…`
+        : s.state === 'ready' ? ` · ${vox}${s.ms ? `, ${(s.ms / 1000).toFixed(1)} s` : ''}`
         : s.state === 'empty' ? ' · the flame has no points' : ` · ${s.message}`);
   };
   onVolumeStatus(s => { volState = s; showVol(); });
