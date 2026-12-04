@@ -271,5 +271,12 @@ export function source(s){
 export function defines(s){
   const vp = s.vars.some(v => FLAME_VARIATIONS[v].params.length);
   const pvp = s.post.some(v => v >= 0 && FLAME_VARIATIONS[v].params.length);
-  return `#define FLAME_N ${s.n}\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
+  // Away from the solid this DE is only a bound — box distances, divided by the Lipschitz bound
+  // of every warp (swirl and the like) on the way down — often far below the true distance.
+  // Rays crawl through those regions and run out of steps, and anything that reads the DE's
+  // size sees the bound's shape. Organon's opt-ins for that:
+  //   STRANDED_AS_MISS  a ray out of steps found no surface: finish it on the ground / sky
+  //   VOL_BY_LENGTH     volumetric haze by path length, not weighted toward small DE values
+  //   SHADOW_HARD       shadows from occlusion only (the soft penumbra term is k·DE/t)
+  return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
 }

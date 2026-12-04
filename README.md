@@ -24,7 +24,7 @@ git submodule add https://github.com/snicker02/Organon.git core
 git commit -m "Use Organon engine as submodule"
 ```
 
-Built and tested against Organon v1.2.0 (commit 66eefe1). GitHub Pages builds the
+Built and tested against Organon v1.3.0. GitHub Pages builds the
 submodule as long as `.gitmodules` uses the https URL.
 
 ## How it renders
@@ -60,6 +60,19 @@ shrinks only a little (say ×0.9) still has big leaf boxes after that many level
 show up as stacked boxes, or "steps". When that happens, the Transforms panel says
 "big leaf boxes". Fixed depth is much cheaper, so the presets use it. They were designed
 at a fixed count.
+
+### Haze, shadows and stranded rays
+
+Away from the solid the distance estimate is only a bound, and often far below the true
+distance, because swirl and other warps divide it by their worst-case stretch. Rays crawl
+through those regions and can run out of steps. Aktis switches on Organon's (1.3.0)
+opt-ins for this:
+- a ray that runs out of steps carries on to the ground or the sky
+- the Volumetric haze is integrated by path length
+- shadows are hard, with no penumbra estimated from the distance
+
+Without them, the bound's shapes showed as grey ghosts in the haze and as dark ghosts
+over the ground.
 
 ## Transforms panel
 

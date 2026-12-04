@@ -11,7 +11,7 @@ import { makeXform } from './flame.js';
 import { setupEditor } from './editor.js';
 import { r } from '../core/engine/presets.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 
 const EMPTY = { flame2: '', flame3: '', flame4: '' };
 const scene = o => ({ ...defaults(), ...EMPTY, ...o });
