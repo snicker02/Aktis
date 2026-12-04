@@ -7,6 +7,7 @@
 import { FLAME_VARIATIONS, makeXform, parseFlame, defaultVP } from './flame.js';
 import { encodeFlame, decodeFlame, joinFlame, splitFlame, FLAME_KEYS } from './flamecodec.js';
 import { flameOf, frameFor } from './de.js';
+import { usesVolume, onVolumeStatus } from './volume.js';
 
 const SRC = 'xform-editor';
 const VAR_NAMES = FLAME_VARIATIONS.map(v => v.name);
@@ -73,9 +74,30 @@ export function setupEditor(ctx){
     } catch(e){ toast('Import failed: ' + e.message, 5000); }
   });
 
+  // Point-cloud build status (formula/volume.js), shown under the info line.
+  const volLine = el('div', 'ak-info');
+  infoLine.after(volLine);
+  let volState = null;
+  const showVol = () => {
+    if(!usesVolume(state.values)){ volLine.style.display = 'none'; return; }
+    volLine.style.display = '';
+    const why = (state.values.solid | 0) === 2 ? 'Solid From: Point cloud' : 'a transform stretches space, so Auto uses the point cloud';
+    const s = volState;
+    volLine.innerHTML = `<span class="ak-warn" title="The exact solid walks the transforms backwards and needs every one to shrink. Where a transform stretches space its boxes never get small and show as steps, so the solid is built from the chaos game instead (a voxel distance field).">point cloud</span> · ${why}` +
+      (!s ? '' : s.state === 'building' ? ` · building… ${Math.round((s.progress || 0) * 100)}%`
+        : s.state === 'ready' ? ` · ${s.meta.dims.join('×')} voxels, ${(s.meta.points / 1e6).toFixed(0)}M points${s.ms ? `, ${(s.ms / 1000).toFixed(1)} s` : ''}`
+        : s.state === 'empty' ? ' · no voxel reached Min Points per Voxel' : ` · ${s.message}`);
+  };
+  onVolumeStatus(s => { volState = s; showVol(); });
+
   function info(){
+    showVol();
     const { maps } = flameOf(state.values);
     if(!maps.length){ infoLine.textContent = 'No transforms switched on.'; return; }
+    if(usesVolume(state.values)){
+      infoLine.textContent = `${maps.length} active · hull ${maps.hull.hi.map((h, a) => (h - maps.hull.lo[a]).toFixed(2)).join(' × ')}`;
+      return;
+    }
     const amb = maps.ambiguity || 0;
     const ov = maps.boxOverlap || { overlapping: 0, pairs: 0 };
     infoLine.innerHTML = `${maps.length} active · hull ${maps.hull.hi.map((h, a) => (h - maps.hull.lo[a]).toFixed(2)).join(' × ')}` +
@@ -193,7 +215,7 @@ export function setupEditor(ctx){
   state.onChange((id, _v, src) => {
     if(src === SRC) return;
     if(id == null || FLAME_KEYS.includes(id)){ load(); rebuild(); }
-    else if(['depthMode', 'iterations', 'maxDepth', 'leafPx', 'detail'].includes(id)) info();
+    else if(['depthMode', 'iterations', 'maxDepth', 'leafPx', 'detail', 'solid'].includes(id)) info();
   });
   load(); rebuild();
 }

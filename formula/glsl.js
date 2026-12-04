@@ -56,6 +56,17 @@ uniform mat3  u_akObjInv;       // Organon's object transform (its own uniforms 
 uniform vec3  u_akObjPos;
 uniform float u_akObjScale;
 uniform float u_akNormPix;      // Normal Smoothing, in pixels (Organon NORMAL_PIX)
+// Point-cloud solid (volume.js): the distance field atlas on Organon's formula texture unit
+uniform sampler2D u_fTex;
+uniform vec3  u_vLo;            // corner of voxel (0,0,0)
+uniform float u_vCell;          // voxel size
+uniform vec3  u_vDims;          // voxels per axis
+uniform vec2  u_vAtlas;         // atlas size in texels
+uniform float u_vTilesX;        // z-slices per atlas row
+uniform float u_vMaxD;          // distance range stored (voxels)
+uniform float u_vR;             // thickness: the surface is distance = u_vR voxels
+uniform float u_vReady;         // 0 while the first volume is being built
+uniform float u_vNormMin;       // normals over at least this many world units (Organon NORMAL_MIN)
 `;
 
 const PRIM_SRC = [
@@ -99,6 +110,54 @@ ${main}
 }
 
 // spec → straight-line source
+// Point-cloud solid: trilinear distance from the voxel atlas (volume-core.js layout).
+function buildVolumeSource(){
+  return `
+vec4 ak_vt(vec3 c){
+  float tz = c.z;
+  float ty = floor((tz + 0.5) / u_vTilesX);
+  float tx = tz - ty * u_vTilesX;
+  vec2 uv = (vec2(tx * u_vDims.x + c.x, ty * u_vDims.y + c.y) + 0.5) / u_vAtlas;
+  return texture2D(u_fTex, uv);
+}
+float ak_vd(vec4 t){ return (floor(t.r * 255.0 + 0.5) * 256.0 + floor(t.g * 255.0 + 0.5)) / 65535.0 * u_vMaxD; }
+
+float mapLocal(vec3 p, out float trap){
+#ifdef HAS_MAT
+  g_texDone = false;
+#endif
+  g_boxCol = 0.0;
+  g_sphCol = 0.0;
+  g_colOn = 1.0;
+  if (u_vReady < 0.5) { trap = 0.0; return 1e3; }
+  vec3 g = (p - u_vLo) / u_vCell - 0.5;
+  vec3 hiC = u_vDims - 1.0;
+  vec3 gc = clamp(g, vec3(0.0), hiC);
+  float outD = length(g - gc) * u_vCell;
+  vec3 i0 = floor(gc);
+  vec3 f = gc - i0;
+  vec3 i1 = min(i0 + 1.0, hiC);
+  vec4 a = ak_vt(vec3(i0.x, i0.y, i0.z)), b = ak_vt(vec3(i1.x, i0.y, i0.z));
+  vec4 c = ak_vt(vec3(i0.x, i1.y, i0.z)), e = ak_vt(vec3(i1.x, i1.y, i0.z));
+  vec4 a2 = ak_vt(vec3(i0.x, i0.y, i1.z)), b2 = ak_vt(vec3(i1.x, i0.y, i1.z));
+  vec4 c2 = ak_vt(vec3(i0.x, i1.y, i1.z)), e2 = ak_vt(vec3(i1.x, i1.y, i1.z));
+  float dv = mix(mix(mix(ak_vd(a), ak_vd(b), f.x), mix(ak_vd(c), ak_vd(e), f.x), f.y),
+                 mix(mix(ak_vd(a2), ak_vd(b2), f.x), mix(ak_vd(c2), ak_vd(e2), f.x), f.y), f.z);
+  float col = mix(mix(mix(a.b, b.b, f.x), mix(c.b, e.b, f.x), f.y),
+                  mix(mix(a2.b, b2.b, f.x), mix(c2.b, e2.b, f.x), f.y), f.z);
+  float d = ((dv - u_vR) * u_vCell + outD) * 0.57735;   // VOL_SAFE (volume-core.js)
+  g_boxCol = col * 8.0;
+#ifdef HAS_MAT
+  g_orbit = dot(p, p);
+  if (g_texProbe && !g_texDone) { g_texZ = p; g_texDone = true; }
+#endif
+  if (u_colorSource == 1) trap = dot(p, p);
+  else if (u_colorSource == 2) trap = dv * 0.25;
+  else trap = col * 2.5;     // palette(trap * 0.4) → the flame colour itself
+  return d;
+}`;
+}
+
 function build(spec){
   const { n, vars, post, beam: K, prim } = spec;
   const needVP = vars.some(v => FLAME_VARIATIONS[v].params.length);
@@ -258,15 +317,16 @@ export function spec(raw){
   const fix = v => Math.max(0, Math.min(FLAME_VARIATIONS.length - 1, v | 0));
   const vars = Array.from({ length: n }, (_, k) => fix((r.vars || [])[k]));
   const post = Array.from({ length: n }, (_, k) => { const v = (r.post || [])[k]; return v === undefined || v === null || (v | 0) < 0 ? -1 : fix(v); });
-  return { n, vars, post, beam: Math.max(1, Math.min(4, r.beam | 0 || 1)), prim: Math.max(0, Math.min(3, r.prim | 0)) };
+  if(r.vol) return { n: 1, vars: [0], post: [-1], beam: 1, prim: 0, vol: true };
+  return { n, vars, post, beam: Math.max(1, Math.min(4, r.beam | 0 || 1)), prim: Math.max(0, Math.min(3, r.prim | 0)), vol: false };
 }
-export const specKey = s => `ak${s.n}|${s.vars.join('.')}|${s.post.join('.')}|b${s.beam}|p${s.prim}`;
+export const specKey = s => s.vol ? 'akvol' : `ak${s.n}|${s.vars.join('.')}|${s.post.join('.')}|b${s.beam}|p${s.prim}`;
 export const DEFAULT_SPEC = { n: 4, vars: [0, 0, 0, 0], post: [-1, -1, -1, -1], beam: 2, prim: 0 };
 
 const cache = new Map();
 export function source(s){
   const key = specKey(s);
-  if(!cache.has(key)) cache.set(key, build(s));
+  if(!cache.has(key)) cache.set(key, s.vol ? buildVolumeSource() : build(s));
   return cache.get(key);
 }
 export function defines(s){
@@ -284,5 +344,8 @@ export function defines(s){
   //                     staircase of leaf boxes; hit exactly and seen at a grazing angle it
   //                     aliases into moiré fringes that crawl as the view turns. A pixel out,
   //                     the staircase has merged into one smooth offset surface.
+  //   NORMAL_MIN        (point cloud) normals over at least most of a voxel: the trilinear
+  //                     field has facets at the voxel scale
+  if(s.vol) return `#define FLAME_N 1\n#define AK_VOLUME\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define HIT_PIX (0.5 * u_akNormPix)\n#define NORMAL_MIN u_vNormMin\n`;
   return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define HIT_PIX (0.5 * u_akNormPix)\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
 }

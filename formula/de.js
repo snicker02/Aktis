@@ -6,6 +6,8 @@ import { resolveFlame } from './flame.js';
 import { forwardMap } from './varfwd.js';
 import { decodeFlame, joinFlame } from './flamecodec.js';
 import { MAX_ITERS } from './glsl.js';
+import { usesVolume, volumeFor, volumeDE } from './volume.js';
+import { VOL_MAXD } from './volume-core.js';
 
 // The flame text → resolved transforms (with hull and image boxes), cached on the text.
 let memoText = null, memoMaps = null, memoFlame = null;
@@ -31,7 +33,7 @@ function primPad(prim, size, hull){
   return Math.sqrt(e2);
 }
 
-export function uniforms(v){
+function exactUniforms(v){
   const { flame, maps } = flameOf(v);
   const n = Math.max(1, maps.length);
   const src = flame.maps || [];
@@ -77,6 +79,28 @@ export function uniforms(v){
   };
 }
 
+export function uniforms(v){
+  const U = exactUniforms(v);
+  if(!usesVolume(v)) return U;
+  // Point cloud: the walk's arrays are declared for one transform in this shader
+  for(const k of Object.keys(U)) if(k.endsWith('[0]')){ const per = U[k].length / Math.max(1, U.__f.n); U[k] = U[k].slice(0, per); }
+  const vol = volumeFor(v), m = vol.meta;
+  return {
+    ...U,
+    __f: { ...U.__f, vol: 1 },
+    u_fTex: 4,
+    u_vReady: m ? 1 : 0,
+    u_vLo: m ? m.lo : [0, 0, 0],
+    u_vCell: m ? m.cell : 1,
+    u_vDims: m ? m.dims : [1, 1, 1],
+    u_vAtlas: m ? [m.tilesX * m.dims[0], Math.ceil(m.dims[2] / m.tilesX) * m.dims[1]] : [1, 1],
+    u_vTilesX: m ? m.tilesX : 1,
+    u_vMaxD: m ? m.maxd : VOL_MAXD,
+    u_vR: m ? m.radius : 1,
+    u_vNormMin: m ? m.cell * 0.75 : 0,
+  };
+}
+
 // ── CPU estimator ────────────────────────────────────────────────────────────
 // Organon uses the CPU estimator for double-click focus, Rebirth's visibility check,
 // Auto-fix Cut-offs and Auto Shell. Porting all 35 variation inverses to JS would be
@@ -117,6 +141,7 @@ function cloud(v){
 }
 
 export function localDE(v){
+  if(usesVolume(v)){ const f = volumeDE(); if(f) return f; }
   const c = cloud(v);
   const prim = v.prim | 0, r = prim === 0 ? c.cell * 0.5 : Math.max(c.cell * 0.5, (v.primSize ?? 0.5) * 0.02);
   return p => {

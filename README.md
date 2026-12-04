@@ -24,8 +24,30 @@ git submodule add https://github.com/snicker02/Organon.git core
 git commit -m "Use Organon engine as submodule"
 ```
 
-Built and tested against Organon v1.5.0. GitHub Pages builds the
+Built and tested against Organon v1.6.0. GitHub Pages builds the
 submodule as long as `.gitmodules` uses the https URL.
+
+## Two ways to make the solid (**Solid From**)
+
+- **Exact IFS**: the transforms are walked backwards to depth (below). This gives infinite
+  detail and crisp edges, but it needs every transform to **shrink** space.
+- **Point cloud**: the flame is drawn the way a flame renderer draws it. The chaos game
+  (16M points by default) is binned into a voxel grid of up to 256³, and the solid is the
+  points thickened by **Thickness** voxels. The grid stores the exact Euclidean distance to
+  the nearest solid voxel, lightly blurred, so the surface is smooth and the field is a safe
+  step for the marcher. It works for any flame and carries the flame colour. Detail stops at
+  the grid, so very close views look soft. It's built in a background worker in a few
+  seconds whenever the flame or the grid settings change.
+- **Auto** (the default) measures each transform on the attractor. If any transform
+  stretches part of it (log, spherical, swirl and the like near their centres), Auto uses
+  the point cloud. Otherwise it uses the exact solid.
+
+Why the point cloud: where a transform stretches space, walking it backwards never makes
+the boxes smaller. The exact solid then shows those boxes as steps at any depth or setting,
+and the shape it draws there isn't the flame's attractor at all.
+
+Point-cloud settings: **Point Cloud Grid** (128³ / 192³ / 256³), **Points**, **Min Points
+per Voxel** (raise it to drop faint dust) and **Thickness**.
 
 ## How it renders
 

@@ -93,6 +93,53 @@ section('depth');
   ok(/u_leafSize < pix \* s0/.test(G.source(G.spec({ n: 2, vars: [0, 0], beam: 1 }))), 'leaf freeze in the walk');
 }
 
+section('point cloud');
+{
+  const VC = await import('../formula/volume-core.js');
+  // exact distance transform vs brute force
+  const nx = 9, ny = 7, nz = 8, n = nx * ny * nz, f = new Float32Array(n), at = new Float32Array(n), sites = [];
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for(let i = 0; i < n; i++){ const s = rnd() < 0.05 || i === 17; f[i] = s ? 0 : 1e10; at[i] = s ? i : -1; if(s) sites.push(i); }
+  VC.edt3d(f, at, nx, ny, nz);
+  let bad = 0, badAttr = 0;
+  const xyz = i => [i % nx, ((i / nx) | 0) % ny, (i / nx / ny) | 0];
+  for(let i = 0; i < n; i++){
+    const [x, y, z] = xyz(i); let b = Infinity;
+    for(const s of sites){ const [a, c, e] = xyz(s); b = Math.min(b, (x - a) ** 2 + (y - c) ** 2 + (z - e) ** 2); }
+    if(Math.abs(b - f[i]) > 1e-6) bad++;
+    const [a, c, e] = xyz(at[i]); if(Math.abs((x - a) ** 2 + (y - c) ** 2 + (z - e) ** 2 - b) > 1e-6) badAttr++;
+  }
+  ok(bad === 0, 'EDT exact (' + bad + ' mismatches)');
+  ok(badAttr === 0, 'EDT carries the nearest site (' + badAttr + ' mismatches)');
+  // stretch detection: presets shrink everywhere; a log-variation map stretches
+  ok(PRESET_FLAMES.every(p => !VC.stretchesSpace(p.flame)), 'presets: every map shrinks (Auto keeps the exact solid)');
+  const logFlame = C.decodeFlame(PRESET_FLAMES[0].flame); logFlame.maps[0].vari = FLAME_VARIATIONS.findIndex(v => v.name === 'log'); logFlame.maps[0].vamt = 0.5; logFlame.maps[0].scale = 1.5;
+  const logText = C.encodeFlame(logFlame);
+  ok(VC.stretchesSpace(logText), 'a log map stretches space (Auto uses the point cloud)');
+  // build: layout, atlas size, field sanity
+  const vol = VC.buildVolume(PRESET_FLAMES[0].flame, { res: 128, points: 1e6 });
+  const m = vol.meta;
+  ok(m.dims.every(d => d >= 8 && d <= 128) && vol.w === m.tilesX * m.dims[0] && vol.h === Math.ceil(m.dims[2] / m.tilesX) * m.dims[1], 'atlas layout');
+  ok(vol.data.length === vol.w * vol.h * 4 && vol.w <= 4096 && vol.h <= 4096, 'atlas fits 4096²');
+  ok(m.solid > 100, 'solid voxels (' + m.solid + ')');
+  // the field is (close to) 1-Lipschitz along random segments, so marching is safe
+  let worst = 0;
+  for(let i = 0; i < 400; i++){
+    const p = [0, 1, 2].map(a => m.lo[a] + (rnd() * 1.4 - 0.2) * m.dims[a] * m.cell), dq = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5];
+    const L = Math.hypot(...dq), s = m.cell * 0.37 / L, q = p.map((x, a) => x + dq[a] * s);
+    worst = Math.max(worst, Math.abs(VC.sampleVolume(vol, p) - VC.sampleVolume(vol, q)) / (m.cell * 0.37));
+    if(i === 0) ok(/outD\) \* 0\.57735/.test(G.source(G.spec({ vol: 1 }))) && VC.VOL_SAFE === 0.57735, 'shader and CPU use the same safety factor');
+  }
+  ok(worst <= 1.0, 'distance field Lipschitz ≤ 1 (' + worst.toFixed(3) + ')');
+  // uniforms switch to the volume shader
+  const U = sceneUniforms({ ...P.defaults(), flame: logText, flame2: '', flame3: '', flame4: '' });
+  ok(U.__f.vol === 1 && U.u_fTex === 4 && U['u_fMi[0]'].length === 9, 'point-cloud uniforms (one-transform arrays, texture unit 4)');
+  const src = fractalFrag(specOf(U));
+  ok(/#define AK_VOLUME/.test(src) && /ak_vt\(/.test(src) && /#define NORMAL_MIN/.test(src), 'point-cloud shader');
+  const U1 = sceneUniforms({ ...P.defaults(), flame: logText, flame2: '', flame3: '', flame4: '', solid: 1 });
+  ok(!U1.__f.vol, 'Solid From: Exact overrides Auto');
+}
+
 section('CPU estimator');
 for(const pf of PRESET_FLAMES.slice(0, 4)){
   const v = { ...P.defaults(), flame: pf.flame, flame2: '', flame3: '', flame4: '' };
