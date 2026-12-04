@@ -70,7 +70,7 @@ const results = await page.evaluate(async () => {
   // the point-cloud solid
   for(const [mode, mat] of [[0, false], [1, true], [2, false], [0, true]]){
     const f = G.spec({ vol: 1 });
-    out.push({ what: `point cloud / mode ${mode}${mat ? ' / mat' : ''}`, log: build(fractalFrag({ f, mode, mat }, { texLod: lod })) });
+    out.push({ what: `density / mode ${mode}${mat ? ' / mat' : ''}`, log: build(fractalFrag({ f, mode, mat }, { texLod: lod })) });
   }
   // the largest flame
   const f = G.spec({ n: 24, vars: Array(24).fill(0), beam: 4, prim: 0 });
@@ -105,31 +105,38 @@ console.log('• depth down to pixel size');
   await page.screenshot({ path: join(OUT, 'pixel-depth.png') });
 }
 
-console.log('• point cloud');
+console.log('• density solid');
 {
   errors.length = 0;
-  // a Sierpinski with a log map: it stretches space, so Auto builds the point cloud
+  // a Sierpinski with a log map: it stretches space, so Auto builds the density
   const text = await page.evaluate(async () => {
     const C = await import('./formula/flamecodec.js'); const F = await import('./formula/flame.js');
     const a = window.__aktis, f = C.decodeFlame(a.formula.presets.sierpinskiTetrahedron.v.flame);
     f.maps[0].vari = F.FLAME_VARIATIONS.findIndex(v => v.name === 'log'); f.maps[0].vamt = 0.5; f.maps[0].scale = 1.5;
     return C.encodeFlame(f);
   });
-  await page.evaluate(t => { const a = window.__aktis; a.state.setMany({ ...a.formula.presets.sierpinskiTetrahedron.v, flame: t, pcCount: 0 }); }, text);
+  await page.evaluate(t => { const a = window.__aktis; a.state.setMany({ ...a.formula.presets.sierpinskiTetrahedron.v, flame: t, dnGrid: 0, dnPoints: 0 }); }, text);
   let line = '';
-  for(let t = 0; t < 120 && !/M points/.test(line); t++){ await page.waitForTimeout(500); line = await page.evaluate(() => [...document.querySelectorAll('.ak-info')].map(e => e.textContent).join(' | ')); }
-  ok(/point cloud/.test(line) && /M points/.test(line), 'point cloud built: ' + line.slice(0, 160));
+  for(let t = 0; t < 120 && !/points, [0-9.]+ s/.test(line); t++){ await page.waitForTimeout(500); line = await page.evaluate(() => [...document.querySelectorAll('.ak-info')].map(e => e.textContent).join(' | ')); }
+  ok(/density/.test(line) && /points, [0-9.]+ s/.test(line), 'density built: ' + line.slice(0, 160));
   let spp = 0;
   for(let t = 0; t < 120 && spp < 2; t++){ await page.waitForTimeout(500); spp = await page.evaluate(() => parseInt(document.getElementById('hud').textContent, 10) || 0); }
-  ok(spp >= 2, `point cloud accumulates (${spp} spp)`);
+  ok(spp >= 2, `density accumulates (${spp} spp)`);
   const lit = await page.evaluate(() => {
     const c = document.querySelector('canvas'), g = document.createElement('canvas'); g.width = 64; g.height = 64;
     const x = g.getContext('2d'); x.drawImage(c, 0, 0, 64, 64); const d = x.getImageData(0, 0, 64, 64).data;
     let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i] > 120 && d[i] > d[i + 2] + 40) n++; return n;
   });
-  ok(lit > 40, 'point cloud draws the solid (' + lit + ' warm pixels of 4096)');
-  ok(!errors.length, 'point cloud: no errors ' + errors.slice(0, 2).join(' | '));
-  await page.screenshot({ path: join(OUT, 'point-cloud.png') });
+  ok(lit > 40, 'density draws the solid (' + lit + ' warm pixels of 4096)');
+  // Surface Level is live: no rebuild, and the image changes
+  const before = await page.evaluate(() => document.querySelector('canvas').toDataURL());
+  await page.evaluate(() => window.__aktis.state.setMany({ dnLevel: 0.7 }));
+  await page.waitForTimeout(2500);
+  const line2 = await page.evaluate(() => [...document.querySelectorAll('.ak-info')].map(e => e.textContent).join(' | '));
+  const after = await page.evaluate(() => document.querySelector('canvas').toDataURL());
+  ok(!/building|preview/.test(line2) && line2 === line && before !== after, 'Surface Level is live (no rebuild, new image)');
+  ok(!errors.length, 'density: no errors ' + errors.slice(0, 2).join(' | '));
+  await page.screenshot({ path: join(OUT, 'density.png') });
 }
 
 await browser.close();

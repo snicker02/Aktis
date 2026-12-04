@@ -17,12 +17,12 @@ export const BEAMS = ['1 — greedy (fastest, may leave fins)', '2', '3', '4 —
 export const MAX_FLAME_ITERS = 64;
 export const DEPTHS = ['Fixed iterations', 'Down to pixel size'];
 // How the solid is made. Exact: the IFS walked backwards (infinite detail, needs every map to
-// shrink). Point cloud: the chaos game drawn as points (any flame — maps
-// that stretch space included — as millions of small spheres, one per point). Auto picks the point cloud when a
+// shrink). Density: the chaos game counted into a sparse 3D grid, the solid where the density
+// passes Surface Level (any flame, maps that stretch space included). Auto picks Density when a
 // map stretches part of the attractor (formula/volume-core.js stretchesSpace).
-export const SOLIDS = ['Auto', 'Exact IFS (every map shrinks)', 'Point cloud (any flame)'];
-export { CLOUD_LABELS } from './volume-core.js';
-import { CLOUD_LABELS } from './volume-core.js';
+export const SOLIDS = ['Auto', 'Exact IFS (every map shrinks)', 'Density (any flame)'];
+export { VOL_GRID_LABELS, VOL_POINT_LABELS } from './volume-core.js';
+import { VOL_GRID_LABELS, VOL_POINT_LABELS } from './volume-core.js';
 
 export const GROUPS_LEFT = [
   { id: 'presets', side: 'left', title: 'Presets', accent: true, open: true },
@@ -38,8 +38,9 @@ export const FORMULA_PARAMS = [
   { id: 'flame4', type: 'text', group: 'xforms', def: '' },
 
   { id: 'solid', label: 'Solid From', type: 'select', group: 'est', options: SOLIDS, def: 0, interp: 'step' },
-  { id: 'pcCount', label: 'Points', type: 'select', group: 'est', options: CLOUD_LABELS, def: 2, interp: 'step', gate: 'solid', gateEq: [0, 2] },
-  { id: 'pcSize', label: 'Point Size', type: 'range', group: 'est', min: 0.3, max: 4, step: 0.01, def: 1, hardMin: 0.1, hardMax: 8, interp: 'step', gate: 'solid', gateEq: [0, 2] },
+  { id: 'dnLevel', label: 'Surface Level', type: 'range', group: 'est', min: 0.02, max: 0.9, step: 0.001, def: 0.3, hardMin: 0.005, hardMax: 0.99, gate: 'solid', gateEq: [0, 2] },
+  { id: 'dnGrid', label: 'Density Detail (voxels)', type: 'select', group: 'est', options: VOL_GRID_LABELS, def: 2, interp: 'step', gate: 'solid', gateEq: [0, 2] },
+  { id: 'dnPoints', label: 'Density Points', type: 'select', group: 'est', options: VOL_POINT_LABELS, def: 1, interp: 'step', gate: 'solid', gateEq: [0, 2] },
   { id: 'beam', label: 'Search Width', type: 'select', group: 'est', options: BEAMS, def: 1, interp: 'step' },
   { id: 'prim', label: 'Primitive', type: 'select', group: 'est', options: PRIMS, def: 0, interp: 'step' },
   { id: 'primSize', label: 'Primitive Size', type: 'range', group: 'est', min: 0.05, max: 2, step: 0.001, def: 0.5, hardMin: 0.001, gate: 'prim', gateEq: [1, 2, 3], mutate: true },

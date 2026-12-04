@@ -1,18 +1,19 @@
-// Point-cloud solid, main thread: decides when the point cloud is used, asks the worker
-// (volume-worker.js) for a new point tree when the flame or the point count change, and
-// hands the result to Organon's formula texture (unit 4). uniforms() reads the current
-// tree's layout from here; localDE() searches the same tree on the CPU.
+// Density solid, main thread: decides when it is used, asks the worker (volume-worker.js) for a
+// new volume when the flame, Density Detail, Density Points or Colour Speed change, and hands
+// it to Organon's formula texture (unit 4) — first the early preview, then the full build.
+// uniforms() reads the current layout from here; localDE() samples the same volume on the CPU.
+// Surface Level is a uniform: it never rebuilds.
 
 import { joinFlame } from './flamecodec.js';
-import { stretchesSpace, sampleCloud, CLOUD_DEPTHS } from './volume-core.js';
+import { stretchesSpace, sampleVolume, VOL_GRIDS, VOL_POINTS } from './volume-core.js';
 
 let ctx = null;             // Organon setupUI ctx (null in node / before setup)
 let worker = null, workerFailed = false;
-let cur = null;             // { key, meta, dist } — the volume on the GPU now
+let cur = null;             // { key, partial, meta, vol } — the volume on the GPU now
 let wantKey = null, wantJob = null, busyKey = null, timer = 0, reqId = 0;
 const listeners = new Set();
 
-// 0 = Auto, 1 = Exact, 2 = Point cloud
+// 0 = Auto, 1 = Exact, 2 = Density
 export function usesVolume(v){
   const m = v.solid | 0;
   if(m === 2) return true;
@@ -23,7 +24,8 @@ export function usesVolume(v){
 const jobOf = v => ({
   text: joinFlame(v),
   opts: {
-    depth: CLOUD_DEPTHS[Math.max(0, Math.min(CLOUD_DEPTHS.length - 1, v.pcCount ?? 2))],
+    grid: VOL_GRIDS[Math.max(0, Math.min(VOL_GRIDS.length - 1, v.dnGrid ?? 2))],
+    points: VOL_POINTS[Math.max(0, Math.min(VOL_POINTS.length - 1, v.dnPoints ?? 1))],
     colSpeed: v.colSpeed ?? 0.5,
   },
 });
@@ -48,14 +50,16 @@ function ensureWorker(){
   try {
     worker = new Worker(new URL('./volume-worker.js', import.meta.url), { type: 'module' });
     worker.onmessage = onMessage;
-    worker.onerror = e => { console.error(e); status({ state: 'error', message: 'point cloud worker failed' }); busyKey = null; };
+    worker.onerror = e => { console.error(e); status({ state: 'error', message: 'density worker failed' }); busyKey = null; };
   } catch(e){ console.error(e); workerFailed = true; }
   return worker;
 }
 
 function kick(){
-  if(!wantKey || wantKey === busyKey || (cur && cur.key === wantKey)) return;
-  if(busyKey) return;                    // one at a time; onMessage kicks the next
+  if(!wantKey || wantKey === busyKey || (cur && cur.key === wantKey && !cur.partial)) return;
+  if(busyKey && worker){                 // a stale build: drop it rather than wait for it
+    worker.terminate(); worker = null; busyKey = null;
+  }
   const w = ensureWorker();
   if(!w){ status({ state: 'error', message: 'this browser cannot run module workers' }); return; }
   busyKey = wantKey;
@@ -63,23 +67,26 @@ function kick(){
   status({ state: 'building', progress: 0 });
 }
 
+function install(key, r, ms, partial){
+  const ok = ctx.setFormulaTexture({ w: r.w, h: r.h, data: r.data });
+  if(ok === false){
+    status({ state: 'error', message: `density texture ${r.w}×${r.h} is too big for this GPU — pick a lower Density Detail` });
+    return false;
+  }
+  cur = { key, partial, meta: r.meta, vol: { meta: r.meta, data: r.data } };
+  status({ state: partial ? 'preview' : 'ready', meta: r.meta, ms });
+  ctx.redraw();
+  return true;
+}
+
 function onMessage(e){
   const m = e.data;
   if(m.progress !== undefined){ status({ state: 'building', progress: m.progress }); return; }
+  if(m.partial){ if(m.id === reqId && busyKey === wantKey) install(busyKey, m.result, m.ms, true); return; }
   const key = busyKey; busyKey = null;
   if(m.error){ status({ state: 'error', message: m.error }); }
   else if(!m.result){ status({ state: 'empty' }); }
-  else {
-    const r = m.result;
-    const ok = ctx.setFormulaTexture({ w: r.w, h: r.h, data: r.data });
-    if(ok === false){
-      status({ state: 'error', message: `point texture ${r.w}×${r.h} is too big for this GPU — pick fewer Points` });
-    } else {
-      cur = { key, meta: r.meta, cl: { meta: r.meta, pts: r.pts, cols: r.cols, boxes: r.boxes } };
-      status({ state: 'ready', meta: r.meta, ms: m.ms });
-      ctx.redraw();
-    }
-  }
+  else install(key, m.result, m.ms, false);
   if(wantKey && wantKey !== key) kick();
 }
 
@@ -87,14 +94,14 @@ export function setupVolume(c){
   ctx = c;
   if(typeof c.setFormulaTexture !== 'function'){
     ctx = null;
-    console.warn('Aktis: Organon has no formula texture (needs 1.6.0) — point cloud solid disabled');
+    console.warn('Aktis: Organon has no formula texture (needs 1.6.0) — density solid disabled');
   }
 }
 
-// CPU distance from the current volume (focus, Auto Shell, Rebirth checks); null if none.
-// size: Point Size (scales the sphere radius the cloud was built with, which is for size 1).
-export function volumeDE(size = 1){
+// CPU distance from the current volume at Surface Level `level` (focus, Auto Shell, Rebirth
+// checks); null if none.
+export function volumeDE(level = 0.3){
   if(!cur) return null;
-  const cl = { ...cur.cl, meta: { ...cur.meta, radius: cur.meta.radius * size } };
-  return p => ({ d: sampleCloud(cl, p).d, trap: 1 });
+  const vol = cur.vol;
+  return p => ({ d: sampleVolume(vol, p, level).d, trap: 1 });
 }
