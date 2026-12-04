@@ -17,11 +17,12 @@ export const BEAMS = ['1 — greedy (fastest, may leave fins)', '2', '3', '4 —
 export const MAX_FLAME_ITERS = 64;
 export const DEPTHS = ['Fixed iterations', 'Down to pixel size'];
 // How the solid is made. Exact: the IFS walked backwards (infinite detail, needs every map to
-// shrink). Point cloud: the chaos game binned into a voxel distance field (any flame — maps
-// that stretch space included — at the grid's resolution). Auto picks the point cloud when a
+// shrink). Point cloud: the chaos game drawn as points (any flame — maps
+// that stretch space included — as millions of small spheres, one per point). Auto picks the point cloud when a
 // map stretches part of the attractor (formula/volume-core.js stretchesSpace).
 export const SOLIDS = ['Auto', 'Exact IFS (every map shrinks)', 'Point cloud (any flame)'];
-export const VOL_RES_LABELS = ['128³ (fast)', '192³', '256³ (sharpest)'];
+export { CLOUD_LABELS } from './volume-core.js';
+import { CLOUD_LABELS } from './volume-core.js';
 
 export const GROUPS_LEFT = [
   { id: 'presets', side: 'left', title: 'Presets', accent: true, open: true },
@@ -37,10 +38,8 @@ export const FORMULA_PARAMS = [
   { id: 'flame4', type: 'text', group: 'xforms', def: '' },
 
   { id: 'solid', label: 'Solid From', type: 'select', group: 'est', options: SOLIDS, def: 0, interp: 'step' },
-  { id: 'pcRes', label: 'Point Cloud Grid', type: 'select', group: 'est', options: VOL_RES_LABELS, def: 2, interp: 'step', gate: 'solid', gateEq: [0, 2] },
-  { id: 'pcPoints', label: 'Points (millions)', type: 'range', group: 'est', min: 1, max: 60, step: 1, def: 16, int: true, hardMin: 1, hardMax: 100, interp: 'step', gate: 'solid', gateEq: [0, 2] },
-  { id: 'pcHits', label: 'Min Points per Voxel', type: 'range', group: 'est', min: 1, max: 30, step: 1, def: 2, int: true, hardMin: 1, hardMax: 1000, interp: 'step', gate: 'solid', gateEq: [0, 2] },
-  { id: 'pcThick', label: 'Thickness (voxels)', type: 'range', group: 'est', min: 0.6, max: 4, step: 0.01, def: 1.25, hardMin: 0.5, hardMax: 8, interp: 'step', gate: 'solid', gateEq: [0, 2] },
+  { id: 'pcCount', label: 'Points', type: 'select', group: 'est', options: CLOUD_LABELS, def: 2, interp: 'step', gate: 'solid', gateEq: [0, 2] },
+  { id: 'pcSize', label: 'Point Size', type: 'range', group: 'est', min: 0.3, max: 4, step: 0.01, def: 1, hardMin: 0.1, hardMax: 8, interp: 'step', gate: 'solid', gateEq: [0, 2] },
   { id: 'beam', label: 'Search Width', type: 'select', group: 'est', options: BEAMS, def: 1, interp: 'step' },
   { id: 'prim', label: 'Primitive', type: 'select', group: 'est', options: PRIMS, def: 0, interp: 'step' },
   { id: 'primSize', label: 'Primitive Size', type: 'range', group: 'est', min: 0.05, max: 2, step: 0.001, def: 0.5, hardMin: 0.001, gate: 'prim', gateEq: [1, 2, 3], mutate: true },

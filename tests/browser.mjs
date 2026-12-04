@@ -115,10 +115,10 @@ console.log('• point cloud');
     f.maps[0].vari = F.FLAME_VARIATIONS.findIndex(v => v.name === 'log'); f.maps[0].vamt = 0.5; f.maps[0].scale = 1.5;
     return C.encodeFlame(f);
   });
-  await page.evaluate(t => { const a = window.__aktis; a.state.setMany({ ...a.formula.presets.sierpinskiTetrahedron.v, flame: t, pcRes: 0, pcPoints: 2 }); }, text);
+  await page.evaluate(t => { const a = window.__aktis; a.state.setMany({ ...a.formula.presets.sierpinskiTetrahedron.v, flame: t, pcCount: 0 }); }, text);
   let line = '';
-  for(let t = 0; t < 120 && !/voxels/.test(line); t++){ await page.waitForTimeout(500); line = await page.evaluate(() => [...document.querySelectorAll('.ak-info')].map(e => e.textContent).join(' | ')); }
-  ok(/point cloud/.test(line) && /voxels/.test(line), 'point cloud built: ' + line.slice(0, 160));
+  for(let t = 0; t < 120 && !/M points/.test(line); t++){ await page.waitForTimeout(500); line = await page.evaluate(() => [...document.querySelectorAll('.ak-info')].map(e => e.textContent).join(' | ')); }
+  ok(/point cloud/.test(line) && /M points/.test(line), 'point cloud built: ' + line.slice(0, 160));
   let spp = 0;
   for(let t = 0; t < 120 && spp < 2; t++){ await page.waitForTimeout(500); spp = await page.evaluate(() => parseInt(document.getElementById('hud').textContent, 10) || 0); }
   ok(spp >= 2, `point cloud accumulates (${spp} spp)`);

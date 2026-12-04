@@ -56,17 +56,20 @@ uniform mat3  u_akObjInv;       // Organon's object transform (its own uniforms 
 uniform vec3  u_akObjPos;
 uniform float u_akObjScale;
 uniform float u_akNormPix;      // Normal Smoothing, in pixels (Organon NORMAL_PIX)
-// Point-cloud solid (volume.js): the distance field atlas on Organon's formula texture unit
+// Point-cloud solid (volume.js, volume-core.js): the k-d tree of chaos-game points on
+// Organon's formula texture unit
 uniform sampler2D u_fTex;
-uniform vec3  u_vLo;            // corner of voxel (0,0,0)
-uniform float u_vCell;          // voxel size
-uniform vec3  u_vDims;          // voxels per axis
-uniform vec2  u_vAtlas;         // atlas size in texels
-uniform float u_vTilesX;        // z-slices per atlas row
-uniform float u_vMaxD;          // distance range stored (voxels)
-uniform float u_vR;             // thickness: the surface is distance = u_vR voxels
-uniform float u_vReady;         // 0 while the first volume is being built
-uniform float u_vNormMin;       // normals over at least this many world units (Organon NORMAL_MIN)
+uniform vec2  u_cTex;           // texture size in texels
+uniform vec3  u_cRootLo;        // root box corner
+uniform vec3  u_cRootExt;       // root box size
+uniform float u_cDepth;         // tree levels (leaves = 2^depth)
+uniform float u_cLeafBase;      // 2^depth: heap index of the first leaf
+uniform float u_cPtBase;        // texel of the first point
+uniform float u_cR;             // sphere radius around each point
+uniform float u_cStop;          // stop descending once the nearest box is this many box sizes away
+uniform float u_cExact;         // a skipped box this close (less the radius) → exact search
+uniform float u_cReady;         // 0 while the first cloud is being built
+uniform float u_cNormMin;       // normals over at least this many world units (Organon NORMAL_MIN)
 `;
 
 const PRIM_SRC = [
@@ -109,18 +112,51 @@ ${main}
       } else { q = vec3(1e12); ve = 1e12; }`;
 }
 
-// spec → straight-line source
-// Point-cloud solid: trilinear distance from the voxel atlas (volume-core.js layout).
-function buildVolumeSource(){
+// Point-cloud solid: distance to the union of spheres around the points (volume-core.js layout).
+// Two passes:
+//  1. a BEAM walk down the implicit k-d tree keeping the B nearest boxes per level. Every
+//     decoded box holds all the points under it, so a box's distance is a lower bound for them;
+//     boxes the beam drops go to `rest`. Far from the cloud it stops as soon as the nearest box
+//     is far compared with its own size — that distance is a good, safe step.
+//  2. if a dropped box is nearer than the points the beam found and the ray is close to it, the
+//     beam's answer can't be trusted (a ray would stop on that box's face): an EXACT nearest-
+//     point search, a stackless depth-first walk of the heap (parent = n/2, so no stack is
+//     needed), seeded with the beam's best point so it prunes hard. If it runs out of steps
+//     the pending boxes along its path give a safe lower bound.
+function buildCloudSource(B){
+  const S = [...Array(B).keys()];
+  const shift = j => `c${j}s = c${j - 1}s; c${j}n = c${j - 1}n; c${j}lo = c${j - 1}lo; c${j}hi = c${j - 1}hi;`;
+  const put = j => `c${j}s = bd; c${j}n = cn; c${j}lo = clo; c${j}hi = chi;`;
+  let ins = '';
+  for(let j = B - 1; j >= 0; j--){
+    if(j === B - 1) ins = `if(bd < c${j}s){\n          if(c${j}s < 1e19) rest = min(rest, c${j}s);\n`;
+    if(j > 0) ins += `          if(bd < c${j - 1}s){ ${shift(j)}\n`;
+    else ins += `          ${put(0)}\n`;
+  }
+  for(let j = 1; j < B; j++) ins += `          } else { ${put(j)} }\n`;
+  ins += `        } else rest = min(rest, bd);`;
+  const leafTest = (n, lo, hi) => `{
+      float base = u_cPtBase + (${n} - u_cLeafBase) * 8.0;
+      vec3 e = (${hi} - ${lo}) / 255.0;
+      for (int j = 0; j < 8; j++) {
+        vec4 t = ak_ct(base + float(j));
+        float dd = length(p - (${lo} + floor(t.rgb * 255.0 + 0.5) * e));
+        if (dd < best) { best = dd; col = t.a; }
+      }
+    }`;
   return `
-vec4 ak_vt(vec3 c){
-  float tz = c.z;
-  float ty = floor((tz + 0.5) / u_vTilesX);
-  float tx = tz - ty * u_vTilesX;
-  vec2 uv = (vec2(tx * u_vDims.x + c.x, ty * u_vDims.y + c.y) + 0.5) / u_vAtlas;
-  return texture2D(u_fTex, uv);
+vec4 ak_ct(float i){
+  float y = floor((i + 0.5) / u_cTex.x);
+  float x = i - y * u_cTex.x;
+  return texture2D(u_fTex, (vec2(x, y) + 0.5) / u_cTex);
 }
-float ak_vd(vec4 t){ return (floor(t.r * 255.0 + 0.5) * 256.0 + floor(t.g * 255.0 + 0.5)) / 65535.0 * u_vMaxD; }
+float ak_u16(vec2 v){ return (floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5)) / 65535.0; }
+void ak_cbox(float n, out vec3 lo, out vec3 hi){
+  vec4 a = ak_ct(3.0 * n), b = ak_ct(3.0 * n + 1.0), c = ak_ct(3.0 * n + 2.0);
+  lo = u_cRootLo + vec3(ak_u16(a.rg), ak_u16(a.ba), ak_u16(b.rg)) * u_cRootExt;
+  hi = u_cRootLo + vec3(ak_u16(b.ba), ak_u16(c.rg), ak_u16(c.ba)) * u_cRootExt;
+}
+float ak_cbd(vec3 p, vec3 lo, vec3 hi){ return length(max(max(lo - p, p - hi), 0.0)); }
 
 float mapLocal(vec3 p, out float trap){
 #ifdef HAS_MAT
@@ -129,35 +165,88 @@ float mapLocal(vec3 p, out float trap){
   g_boxCol = 0.0;
   g_sphCol = 0.0;
   g_colOn = 1.0;
-  if (u_vReady < 0.5) { trap = 0.0; return 1e3; }
-  vec3 g = (p - u_vLo) / u_vCell - 0.5;
-  vec3 hiC = u_vDims - 1.0;
-  vec3 gc = clamp(g, vec3(0.0), hiC);
-  float outD = length(g - gc) * u_vCell;
-  vec3 i0 = floor(gc);
-  vec3 f = gc - i0;
-  vec3 i1 = min(i0 + 1.0, hiC);
-  vec4 a = ak_vt(vec3(i0.x, i0.y, i0.z)), b = ak_vt(vec3(i1.x, i0.y, i0.z));
-  vec4 c = ak_vt(vec3(i0.x, i1.y, i0.z)), e = ak_vt(vec3(i1.x, i1.y, i0.z));
-  vec4 a2 = ak_vt(vec3(i0.x, i0.y, i1.z)), b2 = ak_vt(vec3(i1.x, i0.y, i1.z));
-  vec4 c2 = ak_vt(vec3(i0.x, i1.y, i1.z)), e2 = ak_vt(vec3(i1.x, i1.y, i1.z));
-  float dv = mix(mix(mix(ak_vd(a), ak_vd(b), f.x), mix(ak_vd(c), ak_vd(e), f.x), f.y),
-                 mix(mix(ak_vd(a2), ak_vd(b2), f.x), mix(ak_vd(c2), ak_vd(e2), f.x), f.y), f.z);
-  float col = mix(mix(mix(a.b, b.b, f.x), mix(c.b, e.b, f.x), f.y),
-                  mix(mix(a2.b, b2.b, f.x), mix(c2.b, e2.b, f.x), f.y), f.z);
-  float d = ((dv - u_vR) * u_vCell + outD) * 0.57735;   // VOL_SAFE (volume-core.js)
+  if (u_cReady < 0.5) { trap = 0.0; return 1e3; }
+  // ── 1. beam
+${S.map(b => `  float n${b} = 1.0; vec3 lo${b} = u_cRootLo; vec3 hi${b} = u_cRootLo + u_cRootExt; bool on${b} = ${b === 0 ? 'true' : 'false'};`).join('\n')}
+  float rest = 1e10;
+  float early = -1.0;
+  for (int L = 0; L < 24; L++) {
+    if (float(L) >= u_cDepth) break;
+${S.map(j => `    float c${j}s = 1e20; float c${j}n = 0.0; vec3 c${j}lo = vec3(0.0); vec3 c${j}hi = vec3(0.0);`).join('\n')}
+${S.map(b => `    if (on${b}) {
+      for (int ch = 0; ch < 2; ch++) {
+        float cn = 2.0 * n${b} + float(ch);
+        vec3 clo, chi;
+        ak_cbox(cn, clo, chi);
+        float bd = ak_cbd(p, clo, chi);
+        ${ins}
+      }
+    }`).join('\n')}
+${S.map(j => `    n${j} = c${j}n; lo${j} = c${j}lo; hi${j} = c${j}hi; on${j} = c${j}s < 1e19;`).join('\n')}
+    if (c0s > u_cStop * length(c0hi - c0lo)) { early = c0s; break; }
+  }
+  float best = 1e10, col = 0.5;
+  if (early < 0.0) {
+${S.map(b => `    if (on${b}) ${leafTest(`n${b}`, `lo${b}`, `hi${b}`)}`).join('\n')}
+  } else rest = min(rest, early);
+  // ── 2. exact search when a skipped box is the nearest thing and the ray is close to it
+  // close = within the radius, or within a few pixels (rays stop that far out: Smoothing)
+  vec3 camL = u_akObjInv * (u_camPos - u_akObjPos) / u_akObjScale;
+  float pix = max(length(p - camL), 1e-4) / (u_lens * min(u_resolution.x, u_resolution.y) * u_detail);
+  if (rest < best && rest - u_cR < u_cExact + pix * (2.0 + 2.0 * u_akNormPix)) {
+    float cur = 1.0, prev = 0.0;
+    bool done = false;
+    for (int it = 0; it < 768; it++) {
+      if (cur >= u_cLeafBase) {
+        vec3 lo, hi; ak_cbox(cur, lo, hi);
+        ${leafTest('cur', 'lo', 'hi')}
+        prev = cur; cur = floor(cur * 0.5);
+        continue;
+      }
+      vec3 alo, ahi, blo, bhi;
+      ak_cbox(2.0 * cur, alo, ahi); ak_cbox(2.0 * cur + 1.0, blo, bhi);
+      float da = ak_cbd(p, alo, ahi), db = ak_cbd(p, blo, bhi);
+      float nearN = da <= db ? 2.0 * cur : 2.0 * cur + 1.0;
+      float farN = da <= db ? 2.0 * cur + 1.0 : 2.0 * cur;
+      float dn = min(da, db), df = max(da, db);
+      float next = -1.0;
+      if (prev == floor(cur * 0.5)) { if (dn < best) next = nearN; }      // came down into cur
+      else if (prev == nearN) { if (df < best) next = farN; }             // back from the near child
+      if (next > 0.0) { prev = cur; cur = next; continue; }
+      if (cur <= 1.0) { done = true; break; }
+      prev = cur; cur = floor(cur * 0.5);
+    }
+    rest = 1e10;
+    if (!done) {
+      // out of steps: everything not yet searched lies in boxes pending along the path
+      if (prev == floor(cur * 0.5) || cur >= u_cLeafBase) { vec3 lo, hi; ak_cbox(cur, lo, hi); rest = ak_cbd(p, lo, hi); }
+      float c = cur;
+      for (int k = 0; k < 24; k++) {
+        if (c <= 1.0) break;
+        float par = floor(c * 0.5), sib = c == 2.0 * par ? c + 1.0 : c - 1.0;
+        vec3 clo, chi, slo, shi;
+        ak_cbox(c, clo, chi); ak_cbox(sib, slo, shi);
+        float dc = ak_cbd(p, clo, chi), ds = ak_cbd(p, slo, shi);
+        bool cNear = dc < ds || (dc == ds && c == 2.0 * par);
+        if (cNear) rest = min(rest, ds);   // the far sibling is still to come
+        c = par;
+      }
+    }
+  }
+  float d = min(best, rest) - u_cR;
   g_boxCol = col * 8.0;
 #ifdef HAS_MAT
   g_orbit = dot(p, p);
   if (g_texProbe && !g_texDone) { g_texZ = p; g_texDone = true; }
 #endif
   if (u_colorSource == 1) trap = dot(p, p);
-  else if (u_colorSource == 2) trap = dv * 0.25;
+  else if (u_colorSource == 2) trap = best / max(u_cR, 1e-6) * 0.05;
   else trap = col * 2.5;     // palette(trap * 0.4) → the flame colour itself
   return d;
 }`;
 }
 
+// spec → straight-line source
 function build(spec){
   const { n, vars, post, beam: K, prim } = spec;
   const needVP = vars.some(v => FLAME_VARIATIONS[v].params.length);
@@ -317,16 +406,17 @@ export function spec(raw){
   const fix = v => Math.max(0, Math.min(FLAME_VARIATIONS.length - 1, v | 0));
   const vars = Array.from({ length: n }, (_, k) => fix((r.vars || [])[k]));
   const post = Array.from({ length: n }, (_, k) => { const v = (r.post || [])[k]; return v === undefined || v === null || (v | 0) < 0 ? -1 : fix(v); });
-  if(r.vol) return { n: 1, vars: [0], post: [-1], beam: 1, prim: 0, vol: true };
-  return { n, vars, post, beam: Math.max(1, Math.min(4, r.beam | 0 || 1)), prim: Math.max(0, Math.min(3, r.prim | 0)), vol: false };
+  const beam = Math.max(1, Math.min(4, r.beam | 0 || 1));
+  if(r.vol) return { n: 1, vars: [0], post: [-1], beam, prim: 0, vol: true };
+  return { n, vars, post, beam, prim: Math.max(0, Math.min(3, r.prim | 0)), vol: false };
 }
-export const specKey = s => s.vol ? 'akvol' : `ak${s.n}|${s.vars.join('.')}|${s.post.join('.')}|b${s.beam}|p${s.prim}`;
+export const specKey = s => s.vol ? `akcloud|b${s.beam}` : `ak${s.n}|${s.vars.join('.')}|${s.post.join('.')}|b${s.beam}|p${s.prim}`;
 export const DEFAULT_SPEC = { n: 4, vars: [0, 0, 0, 0], post: [-1, -1, -1, -1], beam: 2, prim: 0 };
 
 const cache = new Map();
 export function source(s){
   const key = specKey(s);
-  if(!cache.has(key)) cache.set(key, s.vol ? buildVolumeSource() : build(s));
+  if(!cache.has(key)) cache.set(key, s.vol ? buildCloudSource(s.beam) : build(s));
   return cache.get(key);
 }
 export function defines(s){
@@ -344,8 +434,8 @@ export function defines(s){
   //                     staircase of leaf boxes; hit exactly and seen at a grazing angle it
   //                     aliases into moiré fringes that crawl as the view turns. A pixel out,
   //                     the staircase has merged into one smooth offset surface.
-  //   NORMAL_MIN        (point cloud) normals over at least most of a voxel: the trilinear
-  //                     field has facets at the voxel scale
-  if(s.vol) return `#define FLAME_N 1\n#define AK_VOLUME\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define HIT_PIX (0.5 * u_akNormPix)\n#define NORMAL_MIN u_vNormMin\n`;
+  //   NORMAL_MIN        (point cloud) normals over at least half a sphere: the union of
+  //                     spheres has creases between neighbouring points
+  if(s.vol) return `#define FLAME_N 1\n#define AK_VOLUME\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define HIT_PIX (0.5 * u_akNormPix)\n#define NORMAL_MIN u_cNormMin\n`;
   return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define HIT_PIX (0.5 * u_akNormPix)\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
 }
