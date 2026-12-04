@@ -81,13 +81,21 @@ export function setupEditor(ctx){
     infoLine.innerHTML = `${maps.length} active · hull ${maps.hull.hi.map((h, a) => (h - maps.hull.lo[a]).toFixed(2)).join(' × ')}` +
       (amb > 0.001 ? ` · <span class="ak-warn" title="Share of the solid where two or more transforms' images overlap. There a point has several preimages; Search Width decides how many are followed.">image overlap ${(amb * 100).toFixed(1)}%</span>`
                    : ov.overlapping ? ' · boxes overlap, images do not' : ' · images disjoint (exact)');
-    // A fixed depth leaves the slowest-shrinking branch's leaves as big as r^iterations of the
-    // hull; past a few percent those leaves show as stacked boxes (steps).
-    if((state.values.depthMode ?? 1) === 0){
-      const r = Math.max(...maps.map(m => Math.abs(m.vamt ?? 1) / Math.max(m.expand || 1, 1e-6)));
-      const leaf = Math.pow(Math.min(r, 0.999), state.values.iterations | 0);
-      if(leaf > 0.02) infoLine.innerHTML += ` · <span class="ak-warn" title="At this depth the largest leaf boxes are this big a share of the hull, so they show as steps. Depth → 'Down to pixel size' follows each branch until its leaf is under a pixel.">big leaf boxes (${(leaf * 100).toFixed(0)}% of hull): try Depth → Down to pixel size</span>`;
+    // Leaves that end big show as stacked boxes (steps). A fixed depth stops the slowest-
+    // shrinking branch at r^iterations of the hull; pixel depth stops it at r^maxDepth at the
+    // latest, or at Leaf Size pixels.
+    const vals = state.values, fixed = (vals.depthMode ?? 1) === 0;
+    const r = Math.max(...maps.map(m => Math.abs(m.vamt ?? 1) / Math.max(m.expand || 1, 1e-6)));
+    const leaf = Math.pow(Math.min(r, 0.999), (fixed ? vals.iterations : vals.maxDepth) | 0);
+    const warn = (msg, tip) => { infoLine.innerHTML += ` · <span class="ak-warn" title="${tip}">${msg}</span>`; };
+    if(leaf > 0.02){
+      if(fixed) warn(`big leaf boxes (${(leaf * 100).toFixed(0)}% of hull): try Depth → Down to pixel size`,
+                     "At this depth the largest leaf boxes are this big a share of the hull, so they show as steps. Depth → 'Down to pixel size' follows each branch until its leaf is under a pixel.");
+      else warn(`Max Depth ${vals.maxDepth | 0} stops leaves at ${(leaf * 100).toFixed(0)}% of hull: raise Max Depth`,
+                'Branches stop at Max Depth even when their leaves are still big, and big leaves show as steps.');
     }
+    const px = (vals.leafPx ?? 1) / Math.max(vals.detail ?? 1, 1e-3);
+    if(!fixed && px > 3) warn(`Leaf Size ${px.toFixed(1)} px shows as steps`, 'Leaves this many pixels across are visible as boxes. 1–2 pixels hides them (Leaf Size ÷ Detail).');
   }
 
   // ── controls ──
@@ -185,7 +193,7 @@ export function setupEditor(ctx){
   state.onChange((id, _v, src) => {
     if(src === SRC) return;
     if(id == null || FLAME_KEYS.includes(id)){ load(); rebuild(); }
-    else if(id === 'depthMode' || id === 'iterations') info();
+    else if(['depthMode', 'iterations', 'maxDepth', 'leafPx', 'detail'].includes(id)) info();
   });
   load(); rebuild();
 }
