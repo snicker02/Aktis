@@ -9,9 +9,10 @@ import { PRESET_FLAMES } from './presets-data.js';
 import { encodeFlame } from './flamecodec.js';
 import { makeXform } from './flame.js';
 import { setupEditor } from './editor.js';
+import { setupVolume } from './volume.js';
 import { r } from '../core/engine/presets.js';
 
-export const VERSION = '1.3.0';
+export const VERSION = '2.0.0';
 
 const EMPTY = { flame2: '', flame3: '', flame4: '' };
 const scene = o => ({ ...defaults(), ...EMPTY, ...o });
@@ -61,7 +62,7 @@ const formula = {
     },
     target: { hit: 0.5, lo: 0.2, hi: 0.9 },
   },
-  setupUI: setupEditor,
+  setupUI: ctx => { setupVolume(ctx); setupEditor(ctx); },
   shaderFallback: {
     message: 'Shader build failed — falling back to search width 1 and the hull primitive',
     values: () => ({ beam: 0, prim: 0 }),
