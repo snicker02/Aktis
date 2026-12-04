@@ -24,7 +24,7 @@ git submodule add https://github.com/snicker02/Organon.git core
 git commit -m "Use Organon engine as submodule"
 ```
 
-Built and tested against Organon v1.3.0. GitHub Pages builds the
+Built and tested against Organon v1.4.0. GitHub Pages builds the
 submodule as long as `.gitmodules` uses the https URL.
 
 ## How it renders
@@ -60,6 +60,13 @@ shrinks only a little (say ×0.9) still has big leaf boxes after that many level
 show up as stacked boxes, or "steps". When that happens, the Transforms panel says
 "big leaf boxes". Fixed depth is much cheaper, so the presets use it. They were designed
 at a fixed count.
+
+### Normal Smoothing
+
+The surface is built from leaf boxes, often smaller than a pixel. Normals sampled finer
+than a pixel pick up single box faces and alias into moiré bands that crawl as the view
+turns. **Normal Smoothing (pixels)** (Iteration panel, default 2) estimates normals over
+that many pixels instead, using Organon 1.4.0's `NORMAL_PIX`. Set it to 0 for raw facets.
 
 ### Haze, shadows and stranded rays
 

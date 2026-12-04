@@ -72,6 +72,7 @@ export function uniforms(v){
     u_restFloor: size * 2e-3,
     u_leafSize: (v.prim | 0) === 0 ? size : Math.max(2 * (v.primSize ?? 0.5), 1e-6),
     u_lodPix: lod ? Math.max(0.05, v.leafPx ?? 1) : 0,
+    u_akNormPix: Math.max(0, v.normPx ?? 2),
     u_akObjInv: mat3ToColumnMajor(objT.inv), u_akObjPos: objT.pos, u_akObjScale: objT.s,
   };
 }

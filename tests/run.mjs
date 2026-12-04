@@ -61,8 +61,8 @@ for(let v = 0; v < FLAME_VARIATIONS.length; v++){
 for(let prim = 0; prim < 4; prim++) ok(/ak_prim/.test(G.source(G.spec({ n: 2, vars: [0, 0], beam: 2, prim }))), 'prim ' + prim);
 {
   const d = G.defines(G.spec({ n: 2, vars: [0, 0], beam: 1 }));
-  ok(['STRANDED_AS_MISS', 'VOL_BY_LENGTH', 'VOL_LEN_K', 'SHADOW_HARD'].every(k => d.includes('#define ' + k)), 'loose-bound opt-ins defined (Organon 1.3.0)');
-  ok(/#ifdef STRANDED_AS_MISS/.test(fractalFrag({ f: G.spec({ n: 2, vars: [0, 0], beam: 1 }), mode: 0 })), 'engine supports the opt-ins');
+  ok(['STRANDED_AS_MISS', 'VOL_BY_LENGTH', 'VOL_LEN_K', 'SHADOW_HARD', 'NORMAL_PIX'].every(k => d.includes('#define ' + k)), 'loose-bound opt-ins defined (Organon 1.3.0)');
+  ok(/#ifdef NORMAL_PIX/.test(fractalFrag({ f: G.spec({ n: 2, vars: [0, 0], beam: 1 }), mode: 0 })), 'engine supports the opt-ins (1.4.0)');
 }
 ok(G.specKey(G.spec({ n: 2, vars: [0, 1], beam: 2 })) !== G.specKey(G.spec({ n: 2, vars: [1, 0], beam: 2 })), 'spec key tells variation order apart');
 
@@ -87,6 +87,7 @@ section('depth');
   ok(U1.u_lodPix > 0 && U1.u_fIters === d.maxDepth, 'pixel depth: LOD on, Max Depth used');
   const U0 = sceneUniforms({ ...d, flame: PRESET_FLAMES[0].flame, depthMode: 0, iterations: 9 });
   ok(U0.u_lodPix === 0 && U0.u_fIters === 9, 'fixed depth: LOD off, Iterations used');
+  ok(U1.u_akNormPix === 2 && sceneUniforms({ ...d, flame: PRESET_FLAMES[0].flame, normPx: 0 }).u_akNormPix === 0, 'Normal Smoothing uniform');
   ok(U1.u_akObjInv.length === 9 && U1.u_akObjScale > 0, 'object transform for the LOD');
   ok(Object.values(formula.presets).every(p => p.v.depthMode === 0), 'presets keep their fixed depth');
   ok(/u_leafSize < pix \* s0/.test(G.source(G.spec({ n: 2, vars: [0, 0], beam: 1 }))), 'leaf freeze in the walk');

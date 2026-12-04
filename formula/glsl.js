@@ -55,6 +55,7 @@ uniform float u_lodPix;         // 0 = fixed depth; else a branch stops once its
 uniform mat3  u_akObjInv;       // Organon's object transform (its own uniforms come later in the shader)
 uniform vec3  u_akObjPos;
 uniform float u_akObjScale;
+uniform float u_akNormPix;      // Normal Smoothing, in pixels (Organon NORMAL_PIX)
 `;
 
 const PRIM_SRC = [
@@ -278,5 +279,8 @@ export function defines(s){
   //   STRANDED_AS_MISS  a ray out of steps found no surface: finish it on the ground / sky
   //   VOL_BY_LENGTH     volumetric haze by path length, not weighted toward small DE values
   //   SHADOW_HARD       shadows from occlusion only (the soft penumbra term is k·DE/t)
-  return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
+  //   NORMAL_PIX k      normals over k pixels (Normal Smoothing): the surface is made of leaf
+  //                     boxes, and normals sampled finer than a pixel alias into moiré bands
+  //                     that crawl as the view turns
+  return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
 }
