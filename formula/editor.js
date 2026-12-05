@@ -8,6 +8,7 @@ import { FLAME_VARIATIONS, makeXform, parseFlame, defaultVP } from './flame.js';
 import { encodeFlame, decodeFlame, joinFlame, splitFlame, FLAME_KEYS } from './flamecodec.js';
 import { flameOf, frameFor } from './de.js';
 import { usesVolume, onVolumeStatus } from './volume.js';
+import { usesBake, onBakeStatus } from './bake.js';
 
 const SRC = 'xform-editor';
 const VAR_NAMES = FLAME_VARIATIONS.map(v => v.name);
@@ -92,8 +93,24 @@ export function setupEditor(ctx){
   };
   onVolumeStatus(s => { volState = s; showVol(); });
 
+  // Bake status (formula/bake.js)
+  const bakeLine = el('div', 'ak-info');
+  volLine.after(bakeLine);
+  let bakeState = null;
+  const showBake = () => {
+    if(!usesBake(state.values)){ bakeLine.style.display = 'none'; return; }
+    bakeLine.style.display = '';
+    const s = bakeState;
+    const vox = s && s.meta ? `${s.meta.grid.map(g => g * 8).join('×')} voxels, depth ${s.meta.iters}` : '';
+    bakeLine.innerHTML = `<span class="ak-warn" title="The exact solid sampled once on the GPU into a fine 3D grid, then drawn from the grid: as fast as the simplest formula to explore, with detail down to one voxel. Switch Solid From to Exact for full detail in final renders.">baked</span>` +
+      (!s ? ' · waiting…' : s.state === 'building' ? ` · baking… ${Math.round((s.progress || 0) * 100)}%`
+        : s.state === 'ready' ? ` · ${vox}${s.ms ? `, ${(s.ms / 1000).toFixed(1)} s` : ''}`
+        : s.state === 'empty' ? ' · no transforms' : ` · ${s.message}`);
+  };
+  onBakeStatus(s => { bakeState = s; showBake(); });
+
   function info(){
-    showVol();
+    showVol(); showBake();
     const { maps } = flameOf(state.values);
     if(!maps.length){ infoLine.textContent = 'No transforms switched on.'; return; }
     if(usesVolume(state.values)){

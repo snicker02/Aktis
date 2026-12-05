@@ -7,6 +7,7 @@ import { forwardMap } from './varfwd.js';
 import { decodeFlame, joinFlame } from './flamecodec.js';
 import { MAX_ITERS } from './glsl.js';
 import { usesVolume, volumeFor, volumeDE } from './volume.js';
+import { usesBake, bakeFor, bakeDE, bakeOffset } from './bake.js';
 
 // The flame text → resolved transforms (with hull and image boxes), cached on the text.
 let memoText = null, memoMaps = null, memoFlame = null;
@@ -80,6 +81,23 @@ function exactUniforms(v){
 
 export function uniforms(v){
   const U = exactUniforms(v);
+  if(usesBake(v)){
+    const m = bakeFor(v, { ...U }, flameOf(v).maps);
+    for(const k of Object.keys(U)) if(k.endsWith('[0]')){ const per = U[k].length / Math.max(1, U.__f.n); U[k] = U[k].slice(0, per); }
+    return {
+      ...U,
+      __f: { ...U.__f, bake: 1 },
+      u_fTex: 4,
+      u_vReady: m ? 1 : 0,
+      u_vTex: m ? [m.texW, m.texH] : [1, 1],
+      u_vLo: m ? m.lo : [0, 0, 0],
+      u_vG: m ? m.grid : [1, 1, 1],
+      u_vCell: m ? m.cell : 1,
+      u_vR0: m ? m.R0 : 0,
+      u_vOff: bakeOffset(m),
+      u_vNormMin: m ? m.voxel : 0,
+    };
+  }
   if(!usesVolume(v)) return U;
   // Density: the walk's arrays are declared for one transform in this shader
   for(const k of Object.keys(U)) if(k.endsWith('[0]')){ const per = U[k].length / Math.max(1, U.__f.n); U[k] = U[k].slice(0, per); }
@@ -140,6 +158,7 @@ function cloud(v){
 }
 
 export function localDE(v){
+  if(usesBake(v)){ const f = bakeDE(); if(f) return f; }
   if(usesVolume(v)){ const f = volumeDE(v.dnLevel ?? 0.3); if(f) return f; }
   const c = cloud(v);
   const prim = v.prim | 0, r = prim === 0 ? c.cell * 0.5 : Math.max(c.cell * 0.5, (v.primSize ?? 0.5) * 0.02);
