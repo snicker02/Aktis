@@ -59,7 +59,10 @@ export const FORMULA_PARAMS = [
   // aliases into moiré fringes that crawl as the view turns. 0 = the raw staircase.
   { id: 'normPx', label: 'Smoothing (pixels)', type: 'range', group: 'iter', min: 0, max: 8, step: 0.01, def: 2, hardMin: 0, hardMax: 32 },
   { id: 'iterations', label: 'Iterations', type: 'range', group: 'iter', min: 1, max: MAX_FLAME_ITERS, step: 1, def: 8, int: true, hardMin: 1, hardMax: MAX_FLAME_ITERS, gate: 'depthMode', gateEq: [0] },
-  ...marchParams({ stepFactor: { def: 0.85 } }),
+  // Step Factor above 1 steps further than the distance estimate allows. The estimate is a true
+  // bound, so that only skips surface: from far away rays jump clean over thin parts of a flame
+  // and it seems to vanish.
+  ...marchParams({ stepFactor: { def: 0.85, max: 1, hardMax: 1 } }),
 ];
 
 defineParams({
