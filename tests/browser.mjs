@@ -47,6 +47,7 @@ console.log('• compile');
 const results = await page.evaluate(async () => {
   const { fractalFrag, VERT } = await import('./core/engine/glsl.js');
   const G = await import('./formula/glsl.js');
+  const B = await import('./formula/bake.js');
   const { FLAME_VARIATIONS } = await import('./formula/flame.js');
   const gl = document.createElement('canvas').getContext('webgl');
   const lod = !!gl.getExtension('EXT_shader_texture_lod');
@@ -66,11 +67,18 @@ const results = await page.evaluate(async () => {
       const log = build(fractalFrag({ f, mode, mat }, { texLod: lod }));
       out.push({ what: `${FLAME_VARIATIONS[v].name} / post ${pv} / beam ${beam} / mode ${mode}${mat ? ' / mat' : ''}`, log });
     }
+    // the bake's sampling shader: the same walk, its own main()
+    const f = G.spec({ n: 3, vars: [v, 0, (v + 3) % FLAME_VARIATIONS.length], post: [v, -1, -1], beam: 1 + v % 4, prim: v % 4 });
+    const mk = (t, src) => { const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+    const fsh = mk(gl.FRAGMENT_SHADER, B.fragment(f)), vsh = mk(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }');
+    const p = gl.createProgram(); gl.attachShader(p, vsh); gl.attachShader(p, fsh); gl.linkProgram(p);
+    out.push({ what: `bake sampler / ${FLAME_VARIATIONS[v].name}`, log: gl.getProgramParameter(p, gl.LINK_STATUS) ? '' : (gl.getShaderInfoLog(fsh) || '') + (gl.getProgramInfoLog(p) || '') });
   }
   // the point-cloud solid
   for(const [mode, mat] of [[0, false], [1, true], [2, false], [0, true]]){
     const f = G.spec({ vol: 1 });
     out.push({ what: `density / mode ${mode}${mat ? ' / mat' : ''}`, log: build(fractalFrag({ f, mode, mat }, { texLod: lod })) });
+    out.push({ what: `baked / mode ${mode}${mat ? ' / mat' : ''}`, log: build(fractalFrag({ f: G.spec({ bake: 1 }), mode, mat }, { texLod: lod })) });
   }
   // the largest flame
   const f = G.spec({ n: 24, vars: Array(24).fill(0), beam: 4, prim: 0 });
@@ -137,6 +145,42 @@ console.log('• density solid');
   ok(!/building|preview/.test(line2) && line2 === line && before !== after, 'Surface Level is live (no rebuild, new image)');
   ok(!errors.length, 'density: no errors ' + errors.slice(0, 2).join(' | '));
   await page.screenshot({ path: join(OUT, 'density.png') });
+}
+
+console.log('• baked exact solid');
+{
+  errors.length = 0;
+  await page.evaluate(() => { const a = window.__aktis; a.state.setMany({ ...a.formula.presets.sierpinskiTetrahedron.v, solid: 3, bkGrid: 0 }); });
+  let line = '';
+  for(let t = 0; t < 240 && !/depth \d+, [0-9.]+ s|error/.test(line); t++){ await page.waitForTimeout(500); line = await page.evaluate(() => [...document.querySelectorAll('.ak-info')].filter(e => e.style.display !== 'none').map(e => e.textContent).join(' | ')); }
+  ok(/baked/.test(line) && /depth \d+, [0-9.]+ s/.test(line), 'bake built: ' + line.slice(0, 160));
+  // the bake agrees with the exact estimate it sampled: compare at points along the surface
+  const agree = await page.evaluate(async () => {
+    const B = await import('./formula/bake.js'), C = await import('./formula/bake-core.js');
+    const cur = B.bakeCurrent(); if(!cur) return null;
+    const m = cur.bake.meta, D = cur.bake.data; let inside = 0, outside = 0;
+    // brick samples at or under the surface (d ≤ 0) and well clear of it
+    const zero = -C.D_LO * C.D_Q;
+    for(let i = m.R0 * m.texW * 4; i < D.length; i += 2){ if(D[i] === 0 && D[i + 1] === 0) continue; if(D[i] <= zero) inside++; else if(D[i] > zero + 2 * C.D_Q) outside++; }
+    // and far from the hull the estimate is the distance to the grid
+    const far = C.sampleBake(cur.bake, [m.lo[0] - 3, m.lo[1], m.lo[2]], 0).d;
+    if(!(far > 2.9)) return { far };
+    return { inside, outside, bricks: m.bricks };
+  });
+  ok(agree && agree.inside > 1000 && agree.outside > 1000 && agree.bricks > 0, 'bake has surface and clear space: ' + JSON.stringify(agree));
+  let spp = 0;
+  for(let t = 0; t < 120 && spp < 2; t++){ await page.waitForTimeout(500); spp = await page.evaluate(() => parseInt(document.getElementById('hud').textContent, 10) || 0); }
+  const lit = await page.evaluate(() => {
+    const c = document.querySelector('canvas'), g = document.createElement('canvas'); g.width = 64; g.height = 64;
+    const x = g.getContext('2d'); x.drawImage(c, 0, 0, 64, 64); const d = x.getImageData(0, 0, 64, 64).data;
+    let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i] > 120 && d[i] > d[i + 2] + 40) n++; return n;
+  });
+  ok(spp >= 2 && lit > 40, `bake draws the solid (${spp} spp, ${lit} warm pixels of 4096)`);
+  // back to Exact: the live walk draws again, and Density re-sends its own texture when used
+  await page.evaluate(() => window.__aktis.state.setMany({ solid: 1 }));
+  await page.waitForTimeout(1500);
+  ok(!errors.length, 'bake: no errors ' + errors.slice(0, 2).join(' | '));
+  await page.screenshot({ path: join(OUT, 'baked.png') });
 }
 
 await browser.close();

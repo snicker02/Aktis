@@ -19,8 +19,10 @@ export const DEPTHS = ['Fixed iterations', 'Down to pixel size'];
 // How the solid is made. Exact: the IFS walked backwards (infinite detail, needs every map to
 // shrink). Density: the chaos game counted into a sparse 3D grid, the solid where the density
 // passes Surface Level (any flame, maps that stretch space included). Auto picks Density when a
-// map stretches part of the attractor (formula/volume-core.js stretchesSpace).
-export const SOLIDS = ['Auto', 'Exact IFS (every map shrinks)', 'Density (any flame)'];
+// map stretches part of the attractor (formula/volume-core.js stretchesSpace). Baked: the exact
+// solid sampled once on the GPU into a grid and drawn from it — fast to explore, detail down to
+// the grid's voxel (formula/bake.js); switch to Exact for final renders.
+export const SOLIDS = ['Auto', 'Exact IFS (every map shrinks)', 'Density (any flame)', 'Exact IFS, baked (fast)'];
 export { VOL_GRID_LABELS, VOL_POINT_LABELS } from './volume-core.js';
 import { VOL_GRID_LABELS, VOL_POINT_LABELS } from './volume-core.js';
 
@@ -40,6 +42,7 @@ export const FORMULA_PARAMS = [
   { id: 'solid', label: 'Solid From', type: 'select', group: 'est', options: SOLIDS, def: 0, interp: 'step' },
   { id: 'dnLevel', label: 'Surface Level', type: 'range', group: 'est', min: 0.02, max: 0.9, step: 0.001, def: 0.3, hardMin: 0.005, hardMax: 0.99, gate: 'solid', gateEq: [0, 2] },
   { id: 'dnGrid', label: 'Density Detail (voxels)', type: 'select', group: 'est', options: VOL_GRID_LABELS, def: 2, interp: 'step', gate: 'solid', gateEq: [0, 2] },
+  { id: 'bkGrid', label: 'Bake Detail (voxels)', type: 'select', group: 'est', options: VOL_GRID_LABELS, def: 2, interp: 'step', gate: 'solid', gateEq: [3] },
   { id: 'dnPoints', label: 'Density Points', type: 'select', group: 'est', options: VOL_POINT_LABELS, def: 1, interp: 'step', gate: 'solid', gateEq: [0, 2] },
   { id: 'beam', label: 'Search Width', type: 'select', group: 'est', options: BEAMS, def: 1, interp: 'step' },
   { id: 'prim', label: 'Primitive', type: 'select', group: 'est', options: PRIMS, def: 0, interp: 'step' },

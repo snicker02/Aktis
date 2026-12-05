@@ -23,6 +23,7 @@
 import { V_INV, CPLX } from './vinv.js';
 import { FLAME_VARIATIONS } from './flame.js';
 import { TILES_X, TILE_W, LTILES_X, LTILE_W, RV } from './volume-core.js';
+import { C_Q, D_Q, D_LO } from './bake-core.js';
 
 export const MAX_ITERS = 64;
 
@@ -69,6 +70,7 @@ uniform float u_vR1;            // first row of L tiles
 uniform float u_vLevel;         // Surface Level
 uniform float u_vReady;         // 0 while the first volume is being built
 uniform float u_vNormMin;       // normals over at least this many world units (one voxel)
+uniform float u_vOff;           // baked exact solid: the surface this far out of the baked estimate
 `;
 
 const PRIM_SRC = [
@@ -183,6 +185,59 @@ float mapLocal(vec3 p, out float trap){
 #endif
   if (u_colorSource == 1) trap = dot(p, p);
   else if (u_colorSource == 2) trap = f * 2.0;
+  else trap = col * 2.5;     // palette(trap * 0.4) → the flame colour itself
+  return d;
+}`;
+}
+
+// Baked exact solid (bake.js, bake-core.js): the exact estimate sampled into the density's
+// brick layout. In a brick: trilinear distance and colour; elsewhere the centre estimate less
+// the distance to the centre (bake-core.js sampleBake is the same code in JS).
+function buildBakeSource(){
+  return `
+vec4 ak_vt(vec2 t){ return texture2D(u_fTex, (t + 0.5) / u_vTex); }
+
+float ak_bde(vec3 q, out float col){
+  vec3 ci = min(floor(q), u_vG - 1.0);
+  vec3 l = q - ci;
+  float ii = ci.x + u_vG.x * (ci.y + u_vG.y * ci.z);
+  float iy = floor((ii + 0.5) / u_vTex.x);
+  vec4 e = floor(ak_vt(vec2(ii - iy * u_vTex.x, iy)) * 255.0 + 0.5);
+  col = 0.5;
+  if (e.b > 254.5) return -u_vCell;
+  if (e.b > 0.5) return (e.b - 1.0) / ${C_Q}.0 * u_vCell - length(l - 0.5) * u_vCell - u_vOff;
+  float id = e.r + e.g * 256.0 + e.a * 65536.0;
+  float row = floor((id + 0.5) / ${TILES_X}.0);
+  vec3 s = l * 8.0;
+  vec3 s0 = min(floor(s), 7.0);
+  vec3 fr = s - s0;
+  vec2 X = vec2((id - row * ${TILES_X}.0) * ${TILE_W}.0 + s0.z * 9.0 + s0.x, u_vR0 + row * 9.0 + s0.y);
+  vec4 m = mix(mix(ak_vt(X), ak_vt(X + vec2(1.0, 0.0)), fr.x),
+               mix(ak_vt(X + vec2(0.0, 1.0)), ak_vt(X + vec2(1.0, 1.0)), fr.x), fr.y);
+  col = mix(m.g, m.a, fr.z);
+  return (mix(m.r, m.b, fr.z) * ${255 / D_Q} + ${D_LO}.0) * u_vCell * 0.125 - u_vOff;
+}
+
+float mapLocal(vec3 p, out float trap){
+#ifdef HAS_MAT
+  g_texDone = false;
+#endif
+  g_boxCol = 0.0;
+  g_sphCol = 0.0;
+  g_colOn = 1.0;
+  if (u_vReady < 0.5) { trap = 0.0; return 1e3; }
+  vec3 g = (p - u_vLo) / u_vCell;
+  vec3 q = clamp(g, vec3(0.0), u_vG);
+  float outside = length(g - q) * u_vCell;
+  float col;
+  float de = ak_bde(q, col);
+  float d = outside > 0.0 ? length(vec2(outside, max(de, 0.0))) : de;
+  g_boxCol = col * 8.0;
+#ifdef HAS_MAT
+  g_orbit = dot(p, p);
+  if (g_texProbe && !g_texDone) { g_texZ = p; g_texDone = true; }
+#endif
+  if (u_colorSource == 1) trap = dot(p, p);
   else trap = col * 2.5;     // palette(trap * 0.4) → the flame colour itself
   return d;
 }`;
@@ -356,15 +411,16 @@ export function spec(raw){
   const post = Array.from({ length: n }, (_, k) => { const v = (r.post || [])[k]; return v === undefined || v === null || (v | 0) < 0 ? -1 : fix(v); });
   const beam = Math.max(1, Math.min(4, r.beam | 0 || 1));
   if(r.vol) return { n: 1, vars: [0], post: [-1], beam: 1, prim: 0, vol: true };
+  if(r.bake) return { n: 1, vars: [0], post: [-1], beam: 1, prim: 0, vol: false, bake: true };
   return { n, vars, post, beam, prim: Math.max(0, Math.min(3, r.prim | 0)), vol: false };
 }
-export const specKey = s => s.vol ? 'akdensity' : `ak${s.n}|${s.vars.join('.')}|${s.post.join('.')}|b${s.beam}|p${s.prim}`;
+export const specKey = s => s.vol ? 'akdensity' : s.bake ? 'akbake' : `ak${s.n}|${s.vars.join('.')}|${s.post.join('.')}|b${s.beam}|p${s.prim}`;
 export const DEFAULT_SPEC = { n: 4, vars: [0, 0, 0, 0], post: [-1, -1, -1, -1], beam: 2, prim: 0 };
 
 const cache = new Map();
 export function source(s){
   const key = specKey(s);
-  if(!cache.has(key)) cache.set(key, s.vol ? buildVolumeSource() : build(s));
+  if(!cache.has(key)) cache.set(key, s.vol ? buildVolumeSource() : s.bake ? buildBakeSource() : build(s));
   return cache.get(key);
 }
 export function defines(s){
@@ -387,6 +443,7 @@ export function defines(s){
   // The density solid has no HIT_PIX: its estimate is capped at a couple of voxels near the
   // flame, so a hit threshold of a pixel would stop rays anywhere near it once a voxel is
   // smaller than a pixel. The field is smooth, so the exact hit doesn't alias.
+  if(s.bake) return `#define FLAME_N 1\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define NORMAL_MIN u_vNormMin\n`;
   if(s.vol) return `#define FLAME_N 1\n#define AK_VOLUME\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define NORMAL_MIN u_vNormMin\n`;
   return `#define FLAME_N ${s.n}\n#define STRANDED_AS_MISS\n#define VOL_BY_LENGTH\n#define VOL_LEN_K 0.15\n#define SHADOW_HARD\n#define NORMAL_PIX u_akNormPix\n#define HIT_PIX (0.5 * u_akNormPix)\n` + (vp ? '#define HAS_VP\n' : '') + (pvp ? '#define HAS_PVP\n' : '');
 }

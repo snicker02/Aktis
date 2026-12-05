@@ -151,6 +151,32 @@ section('density solid');
   ok(!U1.__f.vol, 'Solid From: Exact overrides Auto');
 }
 
+section('baked exact solid (layout)');
+{
+  const BC = await import('../formula/bake-core.js');
+  // bake a sphere of radius 0.6 the way bake.js does, and read it back
+  const g = BC.bakeGrid({ lo: [-0.7, -0.7, -0.7], hi: [0.7, 0.7, 0.7] }, 32);
+  const [Gx, Gy, Gz] = g.grid, sd = p => Math.hypot(p[0], p[1], p[2]) - 0.6;
+  const dC = new Float32Array(Gx * Gy * Gz);
+  for(let i = 0; i < dC.length; i++){ const x = i % Gx, y = Math.floor(i / Gx) % Gy, z = Math.floor(i / (Gx * Gy)); dC[i] = sd([0, 1, 2].map((a, k) => g.lo[a] + ([x, y, z][k] + 0.5) * g.cell)); }
+  const bricks = BC.nearCells(g, dC);
+  const N = BC.SAMPLES_PER_BRICK, d = new Float32Array(bricks.length * N), col = new Uint8Array(bricks.length * N).fill(77);
+  bricks.forEach((c, b) => { const cx = c % Gx, cy = Math.floor(c / Gx) % Gy, cz = Math.floor(c / (Gx * Gy));
+    for(let j = 0; j < N; j++){ const sx = j % 9, sy = Math.floor(j / 9) % 9, sz = Math.floor(j / 81); d[b * N + j] = sd([g.lo[0] + (cx + sx / 8) * g.cell, g.lo[1] + (cy + sy / 8) * g.cell, g.lo[2] + (cz + sz / 8) * g.cell]); } });
+  const bake = BC.assemble(g, dC, bricks, d, col);
+  ok(bricks.length > 100 && bricks.length < dC.length / 2, `bricks only near the surface (${bricks.length} of ${dC.length})`);
+  let worst = 0, under = 0, colOk = true;
+  for(let k = 0; k < 4000; k++){
+    const p = [Math.random() * 1.6 - 0.8, Math.random() * 1.6 - 0.8, Math.random() * 1.6 - 0.8];
+    const r = BC.sampleBake(bake, p, 0), t = sd(p);
+    if(Math.abs(t) < 3 * g.voxel){ worst = Math.max(worst, Math.abs(r.d - t)); if(Math.abs(r.col - 77 / 255) > 0.01) colOk = false; }
+    if(t > (BC.D_LO + 1) * g.voxel && r.d > t + 0.1 * g.voxel){ under++; if(under < 4) console.log('    over', ((r.d - t) / g.voxel).toFixed(3), 'vox at', (t / g.voxel).toFixed(2)); }
+  }
+  ok(worst < 0.15 * g.voxel, `near the surface the bake reads the distance back (worst ${(worst / g.voxel).toFixed(3)} voxel)`);
+  ok(under === 0, `never more than a tenth of a voxel above the true distance, short of the inside clamp (${under} of 4000)`);
+  ok(colOk, 'colour read back');
+}
+
 section('CPU estimator');
 for(const pf of PRESET_FLAMES.slice(0, 4)){
   const v = { ...P.defaults(), flame: pf.flame, flame2: '', flame3: '', flame4: '' };
