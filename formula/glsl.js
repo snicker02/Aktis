@@ -258,12 +258,12 @@ ${Array.from({ length: n - 1 }, (_, i) => `  if(k == ${i + 1}){ lo = u_fBLo[${i 
     // position search from the bottom
     let code = '';
     for(let j = K - 1; j >= 0; j--){
-      if(j === K - 1) code = `if(${bnd} < c${j}s){\n          if(c${j}s < 1e19 && c${j}s > 0.0) rest = min(rest, c${j}s);\n`;
+      if(j === K - 1) code = `if(${bnd} < c${j}s){\n          if(c${j}s < 1e19 && c${j}s > 0.0) ak_rest(rest, rcol, c${j}s, (${pick(j, 'a')}) + kp * (${pick(j, 'l')}));\n`;
       if(j > 0) code += `          if(${bnd} < c${j - 1}s){ ${shift(j)}\n`;
       else code += `          ${put(0)}\n`;
     }
     for(let j = 1; j < K; j++) code += `          } else { ${put(j)} }\n`;
-    code += `        } else if(${bnd} > 0.0) rest = min(rest, ${bnd});`;
+    code += `        } else if(${bnd} > 0.0) ak_rest(rest, rcol, ${bnd}, a${b} + kp * u_fA[${k}].y);`;
     lines.push(code);
     return lines.join('\n');
   };
@@ -272,6 +272,8 @@ ${Array.from({ length: n - 1 }, (_, i) => `  if(k == ${i + 1}){ lo = u_fBLo[${i 
     S.map(b => b === K - 1 ? `${what}${b}` : `c${j}b == ${b} ? ${what}${b} : `).join('');
 
   L.push(`
+void ak_rest(inout float rest, inout float rcol, float v, float c){ if (v < rest) { rest = v; rcol = c; } }
+
 float mapLocal(vec3 p, out float trap) {
 #ifdef HAS_MAT
   g_texDone = false;
@@ -281,6 +283,7 @@ float mapLocal(vec3 p, out float trap) {
   g_colOn = 1.0;
 ${S.map(b => `  vec3 q${b} = p; float s${b} = 1.0; float a${b} = 0.0; float l${b} = 0.5; float t${b} = 1e10; bool on${b} = ${b === 0 ? 'true' : 'false'};`).join('\n')}
   float rest = 1e10;        // smallest bound of a branch the beam closed or dropped
+  float rcol = 0.5;         // … and that branch's colour
   float best = 1e10; float fcol = 0.5; float orb = 1e10; float sBest = 1.0; vec3 qBest = p;
   // Depth to pixel size: a branch whose leaf has shrunk below u_lodPix pixels (seen from the
   // camera) stops there. Its leaf is within one leaf of the true surface, so nothing finer
@@ -302,7 +305,7 @@ ${S.map(b => `    if (on${b} && u_leafSize < pix * s${b}) {
     }
     if (on${b}) {
       float hp = ak_hull(q${b});
-      if (hp > u_early) { rest = min(rest, hp / s${b}); on${b} = false; }
+      if (hp > u_early) { ak_rest(rest, rcol, hp / s${b}, a${b} + kp * l${b}); on${b} = false; }
       else {
 ${Array.from({ length: n }, (_, k) => `        { float bd = ak_childBound(q${b}, ${k}, s${b});
         ${insert('bd', k, b)} }`).join('\n')}
@@ -318,7 +321,7 @@ ${S.map(j => `    vec3 nq${j} = vec3(0.0); float ns${j} = 1.0; float na${j} = 0.
       if (ex < 1e11) {
         nq${j} = r; ns${j} = ss * ex; na${j} = sa + kp * u_colSpeed * col; nl${j} = col;
         nt${j} = min(st, dot(r, r)); non${j} = true;
-      } else if (c${j}s > 0.0) rest = min(rest, c${j}s);
+      } else if (c${j}s > 0.0) ak_rest(rest, rcol, c${j}s, sa + kp * (${pick(j, 'l')}));
     }`).join('\n')}
 ${S.map(j => `    q${j} = nq${j}; s${j} = ns${j}; a${j} = na${j}; l${j} = nl${j}; t${j} = nt${j}; on${j} = non${j};`).join('\n')}
     kp *= keep;
@@ -328,6 +331,9 @@ ${S.map(b => `  if (on${b}) { float v = ak_prim(q${b}) / s${b}; if (v < best) { 
   // A dropped branch's bound is a true lower bound, but a ray that reaches its box face with
   // nothing there must not stop on it: the floor keeps it creeping through.
   float d = min(best, max(rest, u_restFloor));
+  // a ray can stop on a dropped branch's bound before any branch reaches a leaf (always, near
+  // enough, with a fixed depth): colour it as that branch, not as the 0.5 the walk starts with
+  if (best > max(rest, u_restFloor)) fcol = rcol;
   g_boxCol = fcol * 8.0;
 #ifdef HAS_MAT
   g_orbit = orb;
